@@ -31,6 +31,11 @@ describe("links that could let someone in", () => {
     "https://api.telegram.org/bot123456:AAabcdefghijklmnopqrstuvwxyz/getMe",
     "https://calendar.google.com/calendar/ical/a/private-0a1b2c3d4e5f60718293a4b5c6d7e8f9/basic.ics",
     "https://example.com/?user_token=abcd1234",
+    "https://example.com/l/" + "eyJ" + "1c2VyIjoiYSIsImV4cCI6MTIz",
+    `https://send.example.com/#AbCdEf123456/${TOKEN}`,
+    `https://example.com/password_resets/${TOKEN}/edit`,
+    `https://example.com/x?%74oken=${TOKEN}`,
+    `https://example.com/api/webhooks/123456789012345678/${TOKEN}`,
     "https://example.com/?refreshToken=abcd1234",
   ])("drops %s", (link) => expect(linkLooksSecret(link)).toBe(true));
 
@@ -43,6 +48,9 @@ describe("links that could let someone in", () => {
     "https://github.com/example/auth/commit/0a1b2c3d4e5f60718293a4b5c6d7e8f901234567",
     "https://github.com/example/kites/issues/12#issuecomment-1234567890",
     "https://github.com/example/auth/blob/main/src/login.ts#L10-L20",
+    "https://github.com/example/kites/pull/12/files#diff-0a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f9",
+    "https://web.archive.org/web/20260102030405/https://example.com/kites",
+    "https://www.linkedin.com/posts/someone_kites-activity-7123456789012345678-AbCd",
     "https://medium.com/@someone/how-to-reset-password-in-django-1a2b3c4d5e6f",
     "https://www.notion.so/Kite-plan-0a1b2c3d4e5f60718293a4b5c6d7e8f9#1a2b3c4d5e6f70819203a4b5c6d7e8f9",
     "https://www.figma.com/design/AbCdEf1234567890GhIjKl/Kites?node-id=12-345&t=AbCd1234EfGh5678-1",

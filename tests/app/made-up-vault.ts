@@ -24,6 +24,7 @@ export function useObsidian(): () => TestObsidian {
     o.write("Projects/Bird feeder.md", FEEDER);
     o.model.thinks(false);
     o.model.willFail();
+    o.browser.shows(null);
     await until("Obsidian to see the reset notes", () =>
       o.main.run(async (packing) => {
         const { vault } = (window as any).app;

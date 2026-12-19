@@ -91,7 +91,7 @@ const KEY_IN_LINK = new RegExp(`[?&#;/](?:${KEY_NAME})=[^&#;\\s]{4,}`, "i");
 const MAYBE_KEY = /[?&#;](?:key|code|hash|ticket|sid|session|invite|verification|verify|confirm(?:ation)?|activation|nonce|st|t|k|s|h|id|u|data|payload)=([^&#;\s]+)/gi;
 /** Words in the address of a page that logs someone in, resets something or accepts an invitation. */
 const DOOR =
-  /^(?:reset|resets|password|passwords|passwd|forgot|magic|verify|verification|confirm|confirmation|activate|activation|login|signin|signup|logon|auth|oauth|oauth2|sso|token|tokens|invite|invites|invitation|invitations|recover|recovery|unlock|unsubscribe|session|sessions|callback|otp|onetime|webhook|webhooks|hooks|private|access|join|email|welcome)$/i;
+  /^(?:reset|resets|password|passwords|passwd|forgot|magic|verify|verification|confirm|confirmation|activate|activation|login|signin|signup|logon|auth|oauth|oauth2|sso|token|tokens|invite|invites|invitation|invitations|recover|recovery|unlock|unsubscribe|session|sessions|callback|otp|onetime|webhook|webhooks|hooks|private|send|secret|secrets|access|join|email|welcome)$/i;
 const DOOR_PAIR = /(?:^|[-_.])(?:sign|log)[-_](?:in|on|up)(?:$|[-_.])|one[-_]time/i;
 
 /** Letters and digits in no readable order, such as a login token. A readable page name doesn't count. */
@@ -130,9 +130,11 @@ function leadsIn(link: string): boolean {
   const [address = "", ...after] = rest.split("#");
   const fragment = after.join("#");
   if (/\/bot\d+:[\w-]{20,}/.test(address)) return true;
+  // Login tokens often start like this, which is how "{" looks once it is coded.
+  if (/[/?&=#]eyJ[\w-]{15,}/.test(rest)) return true;
   // Some sites put the key to a file or message after the "#".
   const key = fragment.replace(/^[!/]+/, "");
-  if (!/^[\da-f]+$/i.test(key) && !/[/=]/.test(key.replace(/=+$/, "")) && looksMadeUp(key, 20)) return true;
+  if (!/^(?:[a-z]+-)?[\da-f]+$/i.test(key) && !/[/=]/.test(key.replace(/=+$/, "")) && looksMadeUp(key, 20)) return true;
 
   const segments = `${address}/${fragment}`.split(/[/?&=#!;]/).filter(Boolean);
   const isDoor = (s: string) => DOOR_PAIR.test(s) || s.split(/[-_.]/).some((w) => DOOR.test(w));

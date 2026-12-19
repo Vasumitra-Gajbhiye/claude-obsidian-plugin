@@ -169,6 +169,7 @@ export function useVoice(): { o(): TestObsidian; speech(): FakeSpeech } {
       const { vault } = (window as any).app;
       await vault.modify(vault.getFileByPath("Trips/Packing.md"), packing);
     }, PACKING);
+    o.browser.shows(null);
     speech.says("um add a sleeping bag");
     o.model.willAnswer({ action: "append", path: "Trips/Packing.md", text: "sleeping bag" });
     await clearToast(o);

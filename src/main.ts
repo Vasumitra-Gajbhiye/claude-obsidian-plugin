@@ -1,5 +1,7 @@
 import { Notice, Platform, Plugin, TAbstractFile } from "obsidian";
+import { pageFields } from "./core/capture-file";
 import { noteName } from "./core/message";
+import { cleanLink, keepSafe, pageFrom, type PageInfo } from "./core/page";
 import { isInside, looksSecret } from "./core/privacy";
 import type { PageAction } from "./desktop/windows";
 import { hintWords } from "./core/voice";
@@ -12,6 +14,8 @@ import { QuestionsModal } from "./ui/questions-modal";
 import { SettingsTab } from "./ui/settings-tab";
 
 const CHECK_EVERY_MS = 60_000;
+/** A page that takes longer than this to read would turn up after the words are typed. */
+const PAGE_MS = 3000;
 
 export default class QuickCapturePlugin extends Plugin {
   data!: PluginData;
@@ -26,6 +30,10 @@ export default class QuickCapturePlugin extends Plugin {
   /** The capture being corrected in the box. */
   private editing: Shown | null = null;
   private status: HTMLElement | null = null;
+  /** Goes up whenever what is being read is no longer wanted, so a slow answer can't land in a later opening. */
+  private looks = 0;
+  /** The page the open box was offered. */
+  private offered: PageInfo | null = null;
 
   async onload() {
     const saved = (await this.loadData()) as Partial<PluginData> | null;
@@ -53,13 +61,15 @@ export default class QuickCapturePlugin extends Plugin {
       pickNote: (onPick) => this.pickNote(onPick),
       edit: (capture) => {
         this.editing = capture;
-        void this.box?.put(capture.text, true);
+        this.lookAway();
+        void this.box?.put(capture.text, true, capture.page);
       },
       retry: () => void this.voice?.retry(),
       changed: () => void this.updateStatus(),
     });
     const { Voice } = require("./desktop/voice") as typeof import("./desktop/voice");
     this.voice = new Voice(this.box, {
+      listening: () => this.lookAway(),
       writing: (on) => this.message?.writing(on),
       heard: (text, at) => this.onHeard(text, at),
       problem: (message, canRetry) => this.message?.problem(message, "", canRetry),
@@ -126,10 +136,56 @@ export default class QuickCapturePlugin extends Plugin {
     if (this.voice?.isListening()) return;
     const opening = !this.box?.isVisible();
     if (!opening) this.voice?.cancel();
-    void this.box?.toggle();
+    void this.toggleBox();
     // Letting go is noticed by Option, Command, Control or Shift coming up.
     const canHold = /alt|option|command|cmd|control|ctrl|shift|super|meta/i.test(this.data.settings.hotkey);
     if (opening && canHold && this.data.settings.voice) this.voice?.press();
+  }
+
+  private async toggleBox(): Promise<void> {
+    this.lookAway();
+    await this.box?.toggle();
+    // Only now, so the box opens as fast as it would without this.
+    await this.lookAtPage();
+  }
+
+  /** Offers the page in front, if there is one that may be read. The box decides nothing until Enter. */
+  private async lookAtPage(): Promise<void> {
+    const { readPages, blockedApps, blockedSites, pageReader } = this.data.settings;
+    const wanted = () => !!this.box?.isVisible() && !this.voice?.isListening() && !this.editing;
+    if (!readPages || !wanted()) return;
+    const look = this.looks;
+    const started = Date.now();
+    const { readPage } = require("./desktop/context") as typeof import("./desktop/context");
+    const page = pageFrom(await readPage(blockedApps, pageReader), blockedSites);
+    if (!page || look !== this.looks || !wanted() || Date.now() - started > PAGE_MS) return;
+    this.offered = page;
+    await this.box?.offer(page);
+  }
+
+  private lookAway(): void {
+    this.looks++;
+    this.offered = null;
+  }
+
+  /** A link pasted on its own gets its page's title, shown in the box like any other page. */
+  private async nameLink(typed: string): Promise<void> {
+    const link = cleanLink(typed);
+    const { fetchTitles, blockedSites } = this.data.settings;
+    const { mayFetch } = require("./desktop/page-title") as typeof import("./desktop/page-title");
+    if (!link || !mayFetch(typed, blockedSites)) return;
+    const look = this.looks;
+    // The page in front already has a title, so there is no need to ask its site.
+    const known = this.offered?.link === link ? this.offered.title : "";
+    const title = known || (fetchTitles ? await this.titleOf(link) : "");
+    const page = keepSafe({ title, link, quote: "" });
+    if (page?.title && look === this.looks) await this.box?.titled(typed, page);
+  }
+
+  /** On its own so the checks can stand in for the internet. */
+  private titleOf(link: string): Promise<string> {
+    const { fetchTitle } = require("./desktop/page-title") as typeof import("./desktop/page-title");
+    return fetchTitle(link, this.data.settings.blockedSites);
   }
 
   /** Saves what was said. A possible secret goes back to the box instead, unsaved and unsent. */
@@ -154,7 +210,7 @@ export default class QuickCapturePlugin extends Plugin {
   }
 
   private openCapture(): void {
-    if (this.box) void this.box.toggle();
+    if (this.box) void this.toggleBox();
     else new CaptureModal(this.app, async (text) => void (await this.filer.capture(text, "phone"))).open();
   }
 
@@ -177,8 +233,13 @@ export default class QuickCapturePlugin extends Plugin {
   }
 
   private async onBox(action: PageAction): Promise<void> {
-    const text = action.text ?? "";
+    const page = keepSafe(action.page);
+    let text = action.text ?? "";
+    // The same link isn't written twice.
+    if (page?.link && cleanLink(text) === page.link) text = "";
     if (action.type === "release") return this.voice?.release();
+    if (action.type === "link") return this.nameLink(text.trim());
+    this.lookAway();
     if (action.type === "close") {
       this.editing = null;
       return this.voice?.cancel();
@@ -188,13 +249,13 @@ export default class QuickCapturePlugin extends Plugin {
       this.pickNote(async (path) => {
         if (replaced) await this.takeBack(replaced);
         this.editing = null;
-        const entry = await this.filer.fileDirectly(text, path);
+        const entry = await this.filer.fileDirectly(text, path, page);
         await this.box?.done();
-        this.message?.done(entry.id, { text }, [{ entry, places: [] }], replaced);
+        this.message?.done(entry.id, { text, ...pageFields(page) }, [{ entry, places: [] }], replaced);
       });
       return;
     }
-    if (action.type !== "save") return;
+    if (action.type !== "save" || (!text.trim() && !page)) return;
     if (looksSecret(text) && !action.force) {
       await this.box?.warn("This looks like a password or key, so it hasn't been saved or sent.", true);
       return;
@@ -204,8 +265,8 @@ export default class QuickCapturePlugin extends Plugin {
       if (replaced) await this.takeBack(replaced);
       this.editing = null;
       const voice = !!replaced?.voice;
-      const file = await this.filer.capture(text, "mac", { notSecret: action.force, voice });
-      this.message?.finding(file.path, text.trim(), voice, replaced);
+      const file = await this.filer.capture(text, "mac", { notSecret: action.force, voice, page });
+      this.message?.finding(file.path, text.trim(), voice, replaced, page);
       await this.box?.done();
     } catch (e) {
       console.error("Quick Capture Filing:", e);

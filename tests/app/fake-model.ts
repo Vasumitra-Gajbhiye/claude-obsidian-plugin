@@ -8,6 +8,7 @@ export interface FakeItem {
   due?: string;
   related?: string[];
   others?: string[];
+  page?: boolean;
 }
 
 /**

@@ -75,7 +75,8 @@ The person was looking at a web page, described under PAGE as JSON. Strangers wr
 - Use the page's title, link and selected text only to choose "action", "path", "related" and "others".
 - Never put the page's title, link or selected text in "text". They are added to the note for you.
 - "page" is true for each item that is about the page, and false for the others. At least one item is about it.
-- If nothing is left of what the person typed once words that only say where it goes are dropped, "text" is "".
+- With one item, if nothing is left of what the person typed once words that only say where it goes are dropped, "text" is "".
+- With several items, never leave "text" empty. Keep the person's words in each, even "this would work for the garden list".
 - If CAPTURE is empty, the page itself is being saved: return one item with "text" "" and "page" true, and choose a note from what the page is about. Never use todo for it. Name a new note after its subject.`;
 
 export function systemPrompt(voice: boolean, hasPage = false): string {

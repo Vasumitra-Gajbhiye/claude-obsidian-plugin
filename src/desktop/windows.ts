@@ -1,3 +1,4 @@
+import type { PageInfo } from "../core/page";
 import { BOX_HTML, TOAST_HTML, type ToastGroup } from "./pages";
 import { clearTimeout, setTimeout, type Timer } from "./timers";
 
@@ -25,6 +26,7 @@ interface Remote {
   systemPreferences: {
     getMediaAccessStatus(type: string): string;
     askForMediaAccess(type: string): Promise<boolean>;
+    isTrustedAccessibilityClient(prompt: boolean): boolean;
   };
 }
 
@@ -51,7 +53,7 @@ export function unregisterHotkey(key: string): void {
   }
 }
 
-export type PageAction = { type: string; text?: string; id?: string; path?: string; force?: boolean };
+export type PageAction = { type: string; text?: string; id?: string; path?: string; force?: boolean; page?: PageInfo };
 
 /**
  * A small always-on-top window. Its page has no access to Node or the vault: it only hands back
@@ -160,7 +162,7 @@ export class CaptureBox {
 
   async toggle(): Promise<void> {
     if (this.window.isVisible()) return this.window.hide();
-    this.opening = this.open();
+    this.opening = this.open(true);
     await this.opening;
   }
 
@@ -175,9 +177,19 @@ export class CaptureBox {
   }
 
   /** Opens with this text in it. What was being typed comes back once it is dealt with. */
-  async put(text: string, editing: boolean): Promise<void> {
-    await this.window.call("put", { text, editing });
-    await this.open();
+  async put(text: string, editing: boolean, page?: PageInfo | null): Promise<void> {
+    await this.window.call("put", { text, editing, page });
+    await this.open(false);
+  }
+
+  /** Shows what was in front when the box opened. */
+  async offer(page: PageInfo): Promise<void> {
+    await this.window.call("offer", page);
+  }
+
+  /** Shows the title of a link that was pasted, if it is still all there is in the box. */
+  async titled(typed: string, page: PageInfo): Promise<void> {
+    await this.window.call("titled", { typed, page });
   }
 
   /** Turns the open box into a small bar with waves that follow the voice. */
@@ -195,7 +207,8 @@ export class CaptureBox {
     this.window.call("level", level).catch(() => {});
   }
 
-  private async open(): Promise<void> {
+  /** `fresh` means opened by the person, so nothing shown last time comes back except their words. */
+  private async open(fresh: boolean): Promise<void> {
     const win = await this.window.ready();
     const wasHidden = !this.window.isVisible();
     if (wasHidden) await this.window.call("before", null);
@@ -206,7 +219,7 @@ export class CaptureBox {
       ...BOX,
     });
     win.show();
-    await this.window.call("opened", wasHidden);
+    await this.window.call("opened", { wasHidden, fresh });
   }
 
   /** Call once the text is safely saved. Until then the box keeps it. */

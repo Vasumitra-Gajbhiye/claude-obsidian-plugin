@@ -15,6 +15,8 @@ const TAIL_MS = 120;
 const SILENCE = 0.1;
 
 export interface VoiceEvents {
+  /** This is a hold, so it is about talking and nothing else. */
+  listening(): void;
   /** Speech is being turned into text, or has stopped being. */
   writing(on: boolean): void;
   /** Must save the text before returning, because the recording is deleted afterwards. */
@@ -108,6 +110,7 @@ export class Voice {
       return this.explain();
     }
     session.listening = true;
+    this.events.listening();
     // If the window was slow to open, the key may already be up again by the time it has.
     void this.box.listen().then(() => session.over && !this.session && this.box.hide());
     session.timers.push(

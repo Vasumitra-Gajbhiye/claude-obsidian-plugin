@@ -66,6 +66,13 @@ main { position: relative; overflow: hidden; }
 main::before { content: ""; position: absolute; inset: auto 0 0; height: 2px; background: linear-gradient(90deg, var(--red), var(--coral), var(--pink)); opacity: 0.85; }
 textarea { caret-color: var(--red); display: block; width: 100%; max-height: 280px; padding: 15px 18px; border: 0; outline: 0; resize: none; background: transparent; color: var(--text); font: 18px/1.45 -apple-system, sans-serif; user-select: text; }
 textarea::placeholder { color: var(--dim); }
+#chips { display: none; max-height: 132px; overflow-y: auto; padding: 0 14px 12px; }
+.paged #chips { display: block; } .paged textarea { max-height: 180px; }
+.chip { display: flex; gap: 8px; align-items: flex-start; padding: 5px 6px 5px 10px; border-radius: 8px; background: var(--btn); font-size: 13px; }
+.chip + .chip { margin-top: 6px; }
+.chip p { flex: 1; min-width: 0; overflow-wrap: anywhere; white-space: pre-line; }
+.chip span { color: var(--dim); margin-left: 4px; }
+.chip button { flex: none; padding: 1px 6px; background: transparent; color: var(--dim); }
 #warning { display: none; padding: 10px 18px 14px; border-top: 1px solid var(--line); color: var(--warn); font-size: 14px; }
 #warning div { display: flex; gap: 8px; margin-top: 8px; }
 #bar { display: none; align-items: center; gap: 14px; width: 380px; margin: 0 auto; padding: 14px 18px; }
@@ -74,6 +81,7 @@ textarea::placeholder { color: var(--dim); }
 #meter { flex: none; width: 172px; height: 44px; margin: -6px 0; }
 #said { flex: 1; white-space: nowrap; } #said small { display: block; color: var(--dim); font-size: 12px; }`,
   `<main class="card"><textarea id="t" rows="1" placeholder="A thought, link or to-do" aria-label="Capture"></textarea>
+<section id="chips" aria-label="From the page"></section>
 <section id="warning" role="alert"><p id="message"></p><div id="choices"><button id="pick">Choose a note</button><button id="force">It's not a secret, file it</button></div></section></main>
 <section id="bar" class="card" role="status"><canvas id="meter" aria-hidden="true"></canvas><div id="said"><span id="notice"></span><small>Let go to file it, Esc to cancel</small></div></section>`,
   `
@@ -82,10 +90,45 @@ const fit = () => { t.style.height = "auto"; t.style.height = t.scrollHeight + "
 const main = document.querySelector("main"), bar = document.getElementById("bar"), isListening = () => document.body.classList.contains("listening");
 // While a correction is being typed, "draft" holds what was in the box before it.
 let editing = false, draft = null;
-function restore() { if (draft !== null) t.value = draft; draft = null; editing = false; warning.style.display = "none"; fit(); }
-function close() { send({ type: "close" }); typing(); if (editing) restore(); }
-const save = (force) => t.value.trim() && send({ type: "save", text: t.value, force });
-t.addEventListener("input", () => { warning.style.display = "none"; fit(); });
+function restore() { if (draft !== null) t.value = draft; draft = null; editing = false; forget(); warning.style.display = "none"; fit(); }
+function close() { send({ type: "close" }); typing(); if (editing) restore(); else forget(); }
+const save = (force) => (t.value.trim() || shown()) && send({ type: "save", text: t.value, force, page: shown() || undefined });
+t.addEventListener("input", () => { warning.style.display = "none"; fit(); chips(); });
+
+// "page" is what was in front. "pasted" is the page of a link that was pasted, shown instead while that is all there is.
+let page = null, pasted = null;
+const onlyLink = () => (/^https?:\\/\\/\\S+$/i.test(t.value.trim()) ? t.value.trim() : "");
+// Exactly what can be seen. Nothing else is ever handed over.
+function shown() { return pasted && pasted.typed === onlyLink() ? pasted.page : page; }
+function forget() { page = pasted = null; chips(); }
+function offer(p) { if (!isListening() && !editing) { page = p; chips(); } }
+function titled(d) { if (d.typed === onlyLink()) { pasted = d; chips(); } }
+function drop(part) {
+  const p = { ...shown(), ...(part === "quote" ? { quote: "" } : { title: "", link: "" }) };
+  const left = p.link || p.quote ? p : null;
+  if (shown() === page) page = left; else pasted.page = left;
+  chips(); t.focus();
+}
+function chips() {
+  const p = shown(), all = [];
+  const add = (part, name, text, small, full) => {
+    const chip = document.createElement("div"), words = document.createElement("p"), x = document.createElement("button");
+    chip.className = "chip"; chip.title = full; words.textContent = text; x.textContent = "✕";
+    if (small) { const s = document.createElement("span"); s.textContent = (text ? " " : "") + small; words.append(s); }
+    x.setAttribute("aria-label", "Remove " + name); x.onclick = () => drop(part);
+    chip.append(words, x); all.push(chip);
+  };
+  if (p && p.link) add("link", "link", p.title, new URL(p.link).hostname.replace(/^www\\./, ""), p.link);
+  if (p && p.quote) add("quote", "selected text", "“" + p.quote + "”", "", "");
+  document.getElementById("chips").replaceChildren(...all);
+  document.body.classList.toggle("paged", all.length > 0);
+}
+t.addEventListener("paste", () => setTimeout(() => onlyLink() && send({ type: "link", text: onlyLink() })));
+t.addEventListener("keydown", (e) => {
+  // Not while the key is held down, or clearing the text would take the chips with it.
+  if (e.key !== "Backspace" || t.value || e.repeat || !shown()) return;
+  e.preventDefault(); drop(shown().quote ? "quote" : "link");
+});
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") close();
   if (e.key === "Enter" && e.target === t && !e.shiftKey && !e.isComposing) { e.preventDefault(); save(false); }
@@ -96,15 +139,17 @@ const away = () => { if (!isListening() && !editing) close(); };
 document.addEventListener("mousedown", (e) => { if (!e.target.closest(".card")) away(); });
 window.addEventListener("blur", away);
 document.getElementById("force").onclick = () => save(true);
-document.getElementById("pick").onclick = () => send({ type: "pick", text: t.value });
+document.getElementById("pick").onclick = () => send({ type: "pick", text: t.value, page: shown() || undefined });
 function typing() { document.body.classList.remove("listening"); }
-function opened(wasHidden) {
+function opened({ wasHidden, fresh }) {
+  if (fresh && !editing) forget();
   typing(); fit(); t.focus(); t.select();
   if (wasHidden) appear(main, [{ opacity: 0, transform: "translateY(-8px) scale(0.96)" }, { opacity: 1, transform: "none" }]);
 }
 function clear() { draft ??= ""; restore(); }
-function put(d) { draft ??= t.value; editing = d.editing; t.value = d.text; warning.style.display = "none"; fit(); }
+function put(d) { draft ??= t.value; editing = d.editing; t.value = d.text; page = d.page || null; pasted = null; chips(); warning.style.display = "none"; fit(); }
 function listen() {
+  forget();
   const from = main.getBoundingClientRect();
   notice("Listening"); document.body.classList.add("listening");
   // The box draws in to become the bar.
