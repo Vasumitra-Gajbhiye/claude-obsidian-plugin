@@ -1,4 +1,5 @@
 import { BOX_HTML, TOAST_HTML, type ToastGroup } from "./pages";
+import { clearTimeout, setTimeout, type Timer } from "./timers";
 
 /** The few Electron features used here, reached through Obsidian's own window. */
 interface Win {
@@ -179,7 +180,7 @@ export class CaptureBox {
     await this.open();
   }
 
-  /** Turns the open box into a small bar with a level meter. */
+  /** Turns the open box into a small bar with waves that follow the voice. */
   async listen(): Promise<void> {
     await this.opening;
     await this.window.call("listen", null);
@@ -196,6 +197,8 @@ export class CaptureBox {
 
   private async open(): Promise<void> {
     const win = await this.window.ready();
+    const wasHidden = !this.window.isVisible();
+    if (wasHidden) await this.window.call("before", null);
     const area = workArea();
     win.setBounds({
       x: Math.round(area.x + (area.width - BOX.width) / 2),
@@ -203,7 +206,7 @@ export class CaptureBox {
       ...BOX,
     });
     win.show();
-    await this.window.call("opened", null);
+    await this.window.call("opened", wasHidden);
   }
 
   /** Call once the text is safely saved. Until then the box keeps it. */
@@ -221,10 +224,15 @@ export class CaptureBox {
   }
 }
 
+/** How long the message takes to fade once its time is up. */
+const LEAVE_MS = 200;
+
 /** Small message in the corner saying where things went. Never takes focus. */
 export class Toast {
   private window: FloatingWindow;
-  private timer = 0;
+  private timer: Timer | undefined;
+  /** Goes up each time it is closed, so a message still being drawn then doesn't open afterwards. */
+  private closed = 0;
   private area = { x: 0, y: 0, width: 0, height: 0 };
   private height = 0;
 
@@ -243,26 +251,36 @@ export class Toast {
 
   /** Shows this for a while, or changes what is already showing without closing it. */
   async show(groups: ToastGroup[], ms: number): Promise<void> {
-    window.clearTimeout(this.timer);
+    clearTimeout(this.timer);
+    const { closed } = this;
     const win = await this.window.ready();
     if (!this.window.isVisible()) {
       // It stays on the screen it opened on. The width has to be right before the height is measured.
       this.area = workArea();
       this.place(win, this.height);
+      await this.window.call("before", null);
     }
+    if (closed !== this.closed) return;
     const wanted = Number(await this.window.call("show", groups)) + TOAST_EDGES;
     this.place(win, Math.min(wanted, Math.round(this.area.height * 0.7)));
-    if (!this.window.isVisible()) win.showInactive();
+    if (closed !== this.closed) return;
+    if (!this.window.isVisible()) {
+      win.showInactive();
+      void this.window.call("arrive", null).catch(() => {});
+    }
     this.hideIn(ms);
   }
 
   hide(): void {
-    window.clearTimeout(this.timer);
+    clearTimeout(this.timer);
+    this.closed++;
     this.window.hide();
+    this.window.call("show", []).catch(() => {});
   }
 
   destroy(): void {
-    window.clearTimeout(this.timer);
+    clearTimeout(this.timer);
+    this.closed++;
     this.window.destroy();
   }
 
@@ -277,12 +295,15 @@ export class Toast {
 
   /** Never closes under the mouse, and leaves a moment after the mouse has gone. */
   private hideIn(ms: number, wasOver = false): void {
-    window.clearTimeout(this.timer);
-    this.timer = window.setTimeout(() => {
+    clearTimeout(this.timer);
+    this.timer = setTimeout(() => {
       if (this.mouseIsOver()) return this.hideIn(500, true);
       if (wasOver) return this.hideIn(3000);
-      this.hide();
-      this.onAction({ type: "hidden" });
+      this.window.call("leave", null).catch(() => {});
+      this.timer = setTimeout(() => {
+        this.hide();
+        this.onAction({ type: "hidden" });
+      }, LEAVE_MS);
     }, ms);
   }
 
