@@ -15,6 +15,8 @@ const TAIL_MS = 120;
 const SILENCE = 0.1;
 
 export interface VoiceEvents {
+  /** Speech is being turned into text, or has stopped being. */
+  writing(on: boolean): void;
   /** Must save the text before returning, because the recording is deleted afterwards. */
   heard(text: string, at: Date): Promise<void>;
   problem(message: string, canRetry?: boolean): void;
@@ -159,6 +161,7 @@ export class Voice {
   private async file(path: string): Promise<void> {
     const fs = require("fs") as typeof import("fs");
     this.busy.add(path);
+    this.events.writing(true);
     try {
       const text = await this.speech.transcribe(path, this.options.hints());
       if (!saidNothing(text)) await this.events.heard(text, fs.statSync(path).mtime);
@@ -167,6 +170,7 @@ export class Voice {
       console.error("Quick Capture Filing:", e);
       this.events.problem("Couldn't turn that into text. The recording is kept.", true);
     } finally {
+      this.events.writing(false);
       this.busy.delete(path);
     }
   }
