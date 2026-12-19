@@ -24,11 +24,16 @@ export class TestObsidian {
     this.model = new FakeModel(join(root, "model"));
   }
 
-  static async start(notes: Record<string, string>, settings: Partial<Settings> = {}): Promise<TestObsidian> {
+  /** `flags` are extra options for the browser inside Obsidian, such as a made-up microphone. */
+  static async start(
+    notes: Record<string, string>,
+    settings: Partial<Settings> = {},
+    flags: (o: TestObsidian) => string[] = () => [],
+  ): Promise<TestObsidian> {
     const test = new TestObsidian(mkdtempSync(join(tmpdir(), "quick-capture-")));
     try {
       test.prepare(notes, settings);
-      await test.launch();
+      await test.launch(flags(test));
       return test;
     } catch (e) {
       await test.stop();
@@ -63,9 +68,9 @@ export class TestObsidian {
     writeFileSync(join(this.root, "profile/obsidian.json"), JSON.stringify({ vaults, updateDisabled: true }));
   }
 
-  private async launch(): Promise<void> {
+  private async launch(flags: string[]): Promise<void> {
     const profile = join(this.root, "profile");
-    const args = [`--user-data-dir=${profile}`, "--remote-debugging-port=0"];
+    const args = [`--user-data-dir=${profile}`, "--remote-debugging-port=0", ...flags];
     // Without this, macOS can ask about reopening windows after a crash, and wait for an answer.
     args.push("-ApplePersistenceIgnoreState", "YES");
     // -n starts a separate copy. -g and -j keep it in the background and hidden.
@@ -155,6 +160,11 @@ export class TestObsidian {
 
   toast(): Promise<Page> {
     return this.connect((t) => t.url.startsWith("data:") && decodeURIComponent(t.url).includes('id="rows"'));
+  }
+
+  /** Where the plugin keeps what voice needs, outside the vault. */
+  get voiceFolder(): string {
+    return join(this.root, "profile/quick-capture-filing");
   }
 
   path(note: string): string {

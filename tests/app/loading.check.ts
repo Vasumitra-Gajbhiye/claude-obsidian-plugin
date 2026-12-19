@@ -35,7 +35,7 @@ describe("loading", () => {
       return shown;
     }, PLUGIN);
     expect(text).toContain("Private folders");
-    expect(text).toContain("Recently filed");
+    expect(text).toContain("Captures from this device");
   });
 
   it("loads as on a phone, with only the obsidian module present", async () => {
@@ -83,5 +83,16 @@ describe("loading", () => {
     });
     await until("the capture to be saved", async () => (await waiting(o())).some((c) => c.includes("from the phone")));
     expect(o().model.requests()).toHaveLength(before);
+
+    const settings = await o().main.run((id) => {
+      const { setting } = (window as any).app;
+      setting.open();
+      setting.openTabById(id);
+      const text = setting.activeTab.containerEl.innerText;
+      setting.close();
+      return text as string;
+    }, PLUGIN);
+    expect(settings).toContain("Captures from this device");
+    expect(settings).not.toContain("Microphone");
   });
 });
