@@ -8,8 +8,9 @@
     "build": "tsc --noEmit && node esbuild.config.mjs",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "test:app": "npm run build && vitest run --config vitest.app.config.ts --exclude \"**/real-model*\"",
-    "test:app:real": "npm run build && vitest run --config vitest.app.config.ts real-model"
+    "test:app": "npm run build && vitest run --config vitest.app.config.ts --exclude \"**/real-*\"",
+    "test:app:real": "npm run build && vitest run --config vitest.app.config.ts real-",
+    "build:speech": "swift build -c release --package-path speech"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
