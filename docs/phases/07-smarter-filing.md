@@ -19,6 +19,11 @@ It learns from your corrections, cleans up the old inbox with you, and notices i
 - When a new idea is close to an older one, the message says so: "Similar to one from October".
 - Offers to link them, or to gather them into one note while keeping the originals.
 
+## Decided
+
+- Ask before adding any filing hint.
+- Remove sorted items from the old inbox, keeping a full backup.
+
 ## Prove first
 
 Run the last 50 captures again with past corrections included, and confirm that filing gets better and nothing gets worse. Check repeat spotting on real ideas and tune it to stay quiet when unsure.

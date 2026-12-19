@@ -10,6 +10,10 @@ Turn an idea in a project's note into a GitHub issue with one click.
 4. The line in the note gets a link to the issue.
 5. Older ideas can be turned into issues from a list, a few at a time.
 
+## Decided
+
+- Start with one main project, then add others.
+
 ## Prove first
 
 Creating an issue in a test repository using the GitHub command-line tool's existing sign-in, so the plugin never stores a key.
