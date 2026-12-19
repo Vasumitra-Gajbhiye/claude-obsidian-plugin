@@ -67,6 +67,10 @@ export class Voice {
     else this.cancel();
   }
 
+  isListening(): boolean {
+    return !!this.session?.listening;
+  }
+
   /** Throws away whatever is being recorded. */
   cancel(): void {
     const session = this.session;
@@ -102,7 +106,8 @@ export class Voice {
       return this.explain();
     }
     session.listening = true;
-    void this.box.listen();
+    // If the window was slow to open, the key may already be up again by the time it has.
+    void this.box.listen().then(() => session.over && !this.session && this.box.hide());
     session.timers.push(
       setInterval(() => void this.checkKeys(session), KEYS_EVERY_MS),
       setTimeout(() => {

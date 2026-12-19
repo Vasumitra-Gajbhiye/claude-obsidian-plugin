@@ -115,7 +115,10 @@ export default class QuickCapturePlugin extends Plugin {
 
   /** A tap opens the box. Holding on turns it into the listening bar. */
   private onHotkey(): void {
+    // Pressed again without letting go of Option. The bar must stay while the microphone is on.
+    if (this.voice?.isListening()) return;
     const opening = !this.box?.isVisible();
+    if (!opening) this.voice?.cancel();
     void this.box?.toggle();
     // Letting go is noticed by Option, Command, Control or Shift coming up.
     const canHold = /alt|option|command|cmd|control|ctrl|shift|super|meta/i.test(this.data.settings.hotkey);

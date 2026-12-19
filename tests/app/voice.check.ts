@@ -49,6 +49,23 @@ describe("tap or hold", () => {
     await until("the undo", () => o().read("Trips/Packing.md") === PACKING);
   });
 
+  it("keeps the bar up while listening, and never listens once the box is closed", async () => {
+    const again = () => o().main.run((id) => (window as any).app.plugins.plugins[id].onHotkey(), PLUGIN);
+    await press(o());
+    await until("the listening bar", () => isListening(o()));
+    await again();
+    expect(await boxIsOpen(o())).toBe(true);
+    expect(await microphoneIsOn(o())).toBe(true);
+    await letGo(o());
+    await toastText(o());
+
+    await press(o());
+    await again();
+    await new Promise((r) => setTimeout(r, 700));
+    expect(await boxIsOpen(o())).toBe(false);
+    expect(await microphoneIsOn(o())).toBe(false);
+  });
+
   it("stops when the keys are up, even if the box never saw it", async () => {
     const { writeFileSync, rmSync } = await import("node:fs");
     await press(o());

@@ -35,7 +35,9 @@ describe("loading", () => {
       return shown;
     }, PLUGIN);
     expect(text).toContain("Private folders");
-    expect(text).toContain("Captures from this device");
+    expect(text).toContain("Recently filed");
+    expect(text).toContain("Hold the hotkey to talk");
+    expect(text).toContain("Speech model");
   });
 
   it("loads as on a phone, with only the obsidian module present", async () => {

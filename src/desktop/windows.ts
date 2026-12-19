@@ -141,6 +141,7 @@ const TOAST_WIDTH = 400;
 /** The box you type into, shown over whatever app is in front. */
 export class CaptureBox {
   private window: FloatingWindow;
+  private opening: Promise<void> = Promise.resolve();
 
   constructor(onAction: (a: PageAction) => void) {
     this.window = new FloatingWindow(BOX_HTML, true, (a) => {
@@ -156,7 +157,8 @@ export class CaptureBox {
 
   async toggle(): Promise<void> {
     if (this.window.isVisible()) return this.window.hide();
-    await this.open();
+    this.opening = this.open();
+    await this.opening;
   }
 
   isVisible(): boolean {
@@ -177,6 +179,7 @@ export class CaptureBox {
 
   /** Turns the open box into a small bar with a level meter. */
   async listen(): Promise<void> {
+    await this.opening;
     await this.window.call("listen", null);
   }
 

@@ -80,8 +80,8 @@ Thread.detachNewThread {
         guard let request = try? JSONDecoder().decode(Request.self, from: Data(line.utf8)) else { continue }
         if request.keys == true {
             // Answered straight away, even while the model is loading.
-            let flags = CGEventSource.flagsState(.combinedSessionState)
-            let held = !flags.isDisjoint(with: [.maskAlternate, .maskCommand, .maskControl, .maskShift])
+            // Left and right Command, Shift, Option and Control.
+            let held = [55, 54, 56, 60, 58, 61, 59, 62].contains { CGEventSource.keyState(.hidSystemState, key: $0) }
             send(Answer(id: request.id, held: held))
         } else {
             queue.yield(request)
