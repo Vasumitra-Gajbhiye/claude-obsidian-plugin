@@ -23,8 +23,8 @@ describe("tap or hold", () => {
     await press(o());
     await until("the listening bar", () => isListening(o()));
     const box = await o().box();
-    await until("the meter to move", () =>
-      box.run(() => Number((document.querySelector("#meter i:nth-child(5)") as HTMLElement).style.transform.match(/[\d.]+/)?.[0]) > 0.3),
+    await until("the waves to swell", () =>
+      box.run(() => Number(document.getElementById("bar")!.style.getPropertyValue("--loud")) > 0.3),
     );
     expect(await microphoneIsOn(o())).toBe(true);
     await new Promise((r) => setTimeout(r, 1000));
