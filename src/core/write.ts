@@ -2,6 +2,42 @@ import type { FilingItem } from "./types";
 
 const CHECKBOX = /^\s*[-+*] \[[ xX]\] /;
 
+/**
+ * Adds text where the next entry belongs, returning the new note and the exact string added.
+ * That is the end of the note, unless the note is mainly a list with other sections after it.
+ */
+export function addTo(note: string, text: string, date: string): { note: string; added: string } {
+  const at = endOfMainList(note);
+  if (at === null) {
+    const added = appendix(note, text, date);
+    return { note: note + added, added };
+  }
+  const body = styled(note.slice(0, at), text.trim());
+  const added = `${date ? stamp(body, date) : body}\n`;
+  return { note: note.slice(0, at) + added + note.slice(at), added };
+}
+
+/**
+ * Where the list that opens a note ends, when it is most of the note and other sections follow.
+ * Null means new text should go at the very end.
+ */
+function endOfMainList(note: string): number | null {
+  const lines = note.split("\n");
+  const isTop = (l: string) => l.trim() !== "" && !/^\s/.test(l);
+  const isBullet = (l: string) => /^[-+*] /.test(l);
+
+  const first = lines.findIndex(isBullet);
+  // One line before the list is allowed, for a title.
+  if (first < 0 || lines.slice(0, first).filter(isTop).length > 1) return null;
+  const next = lines.findIndex((l, i) => i > first && isTop(l) && !isBullet(l));
+  if (next < 0) return null;
+
+  const bullets = lines.slice(first, next).filter(isBullet).length;
+  if (bullets < 3 || bullets / lines.filter(isTop).length < 0.5) return null;
+  const end = lines.findLastIndex((l: string, i: number) => i < next && l.trim() !== "");
+  return lines.slice(0, end + 1).join("\n").length + 1;
+}
+
 /** The exact string to add to the end of a note so the new text matches how the note is written. */
 export function appendix(note: string, text: string, date: string): string {
   const body = styled(note, text.trim());
@@ -9,8 +45,8 @@ export function appendix(note: string, text: string, date: string): string {
   if (note.trim() === "") return `${stamped}\n`;
 
   const gap = note.endsWith("\n") ? "" : "\n";
-  // Notes made of paragraphs separated by blank lines keep that spacing.
-  const spaced = !isListLine(lastLine(note)) && /\S\n\s*\n\s*\S/.test(note) && !isListLine(body);
+  // If the note ends with paragraphs separated by blank lines, keep that spacing.
+  const spaced = !isListLine(lastLine(note)) && /\n\s*\n[^\n]*\S\s*$/.test(note) && !isListLine(body);
   const blank = spaced && !/\n\s*\n$/.test(note + gap) ? "\n" : "";
   return `${gap}${blank}${stamped}\n`;
 }

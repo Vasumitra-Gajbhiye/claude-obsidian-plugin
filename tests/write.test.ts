@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { appendix, newNote, removeAdded, todoLine } from "../src/core/write";
+import { addTo, appendix, newNote, removeAdded, todoLine } from "../src/core/write";
 
 const add = (note: string, text: string, date = "") => note + appendix(note, text, date);
 
@@ -32,6 +32,28 @@ describe("appendix", () => {
   it("starts an empty note cleanly", () => {
     expect(add("", "one")).toBe("one\n");
   });
+  it("only spaces entries out when the note ends that way", () => {
+    expect(add("intro\n\nhttps://a.com\nhttps://b.com", "https://c.com")).toBe(
+      "intro\n\nhttps://a.com\nhttps://b.com\nhttps://c.com\n",
+    );
+  });
+});
+
+describe("addTo", () => {
+  const mixed = "+ one\n+ two\n+ three\n\t+ detail\n\n**Later**\nplain text";
+  it("adds to the main list, not the section after it", () => {
+    const r = addTo(mixed, "four", "");
+    expect(r.note).toBe("+ one\n+ two\n+ three\n\t+ detail\n+ four\n\n**Later**\nplain text");
+    expect(removeAdded(r.note, r.added)).toBe(mixed);
+  });
+  it("adds to the opening list when later sections have lists too", () => {
+    const note = "# Plan\n- a\n- b\n- c\n- d\n\n**Low priority**\n- x\n- y";
+    expect(addTo(note, "e", "").note).toBe("# Plan\n- a\n- b\n- c\n- d\n- e\n\n**Low priority**\n- x\n- y");
+  });
+  it.each(["+ one\n+ two\n+ three", "1. Book\n- a\n- b\n- c\n2. Book\n- d\n- e\n3. Book\nlast", "intro\n\n- a\n\nmore\n\nmore still", ""])(
+    "otherwise adds at the end: %j",
+    (note) => expect(addTo(note, "new", "").note.startsWith(note)).toBe(true),
+  );
 });
 
 describe("removeAdded", () => {
