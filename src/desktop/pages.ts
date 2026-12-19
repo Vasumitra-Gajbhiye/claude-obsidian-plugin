@@ -1,13 +1,31 @@
+export interface ToastButton {
+  label: string;
+  type: string;
+  id: string;
+  /** The place a choice stands for. */
+  path?: string;
+}
+/** One thing from a capture: where it went, and where else it could go. */
 export interface ToastRow {
+  /** Which part of the capture this is, when there are several. */
+  text: string;
   title: string;
   detail: string;
-  buttons: { label: string; type: string; id: string }[];
-  /** Show up to four lines of detail instead of one. */
-  tall?: boolean;
+  /** A second line, such as why something couldn't be done. */
+  note: string;
+  look: "busy" | "done" | "";
+  buttons: ToastButton[];
+  choices: ToastButton[];
+  /** Goes before the choices, such as "Move to". */
+  lead: string;
+  /** While something is happening, its buttons can't be pressed again. */
+  locked: boolean;
 }
-export interface ToastData {
+/** One capture. The message holds more than one when they come close together. */
+export interface ToastGroup {
+  heard: string;
+  buttons: ToastButton[];
   rows: ToastRow[];
-  sticky: boolean;
 }
 
 const BASE_CSS = `
@@ -84,26 +102,67 @@ fit();`,
 export const TOAST_HTML = page(
   `
 body { font-size: 13px; padding: 8px 14px 18px; }
-.row { display: flex; align-items: center; gap: 10px; padding: 11px 12px 11px 14px; min-height: 58px; }
-.row + .row { border-top: 1px solid var(--line); }
-.words { flex: 1; min-width: 0; }
-.words p { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.words p.tall { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; }
-.title { font-weight: 600; } .detail { color: var(--dim); }
-.buttons { display: flex; gap: 6px; flex-shrink: 0; }`,
+#rows { max-height: calc(100vh - 26px); overflow-y: auto; }
+p { overflow-wrap: anywhere; }
+button { font-size: 12.5px; padding: 3px 9px; }
+button:disabled { opacity: 0.5; }
+button.quiet { background: transparent; color: var(--dim); padding: 3px 5px; }
+.group + .group { border-top: 4px solid var(--line); }
+.top { display: flex; gap: 4px; align-items: flex-start; padding: 9px 10px 8px 14px; color: var(--dim); }
+.top p { flex: 1; min-width: 0; padding-top: 1px; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }
+.row { padding: 9px 10px 11px 14px; }
+.row + .row, .top + .row { border-top: 1px solid var(--line); }
+.main { display: flex; gap: 8px; align-items: center; }
+.main p { flex: 1; min-width: 0; }
+.title { font-weight: 600; } .detail, .note, .lead { color: var(--dim); }
+.part { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.done::before { content: "✓ "; color: #2f9e5b; }
+.busy::before { content: ""; display: inline-block; width: 10px; height: 10px; margin-right: 7px; border: 2px solid var(--line); border-top-color: var(--dim); border-radius: 50%; animation: spin 0.8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.choices { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 8px; }
+.choices button { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.asking .choices button:not(.quiet) { background: #4c8dff33; }`,
   `<main class="card" id="rows" role="status"></main>`,
   `
 const rows = document.getElementById("rows");
-rows.addEventListener("mouseenter", () => send({ type: "enter" }));
-rows.addEventListener("mouseleave", () => send({ type: "leave" }));
+let count = 0;
 function el(tag, cls, text) { const e = document.createElement(tag); e.className = cls; e.textContent = text; return e; }
-function show(d) {
-  rows.replaceChildren(...d.rows.map((r) => {
-    const row = el("div", "row", ""), words = el("div", "words", ""), buttons = el("div", "buttons", "");
-    words.append(el("p", "title", r.title), el("p", r.tall ? "detail tall" : "detail", r.detail));
-    for (const b of r.buttons) { const e = el("button", "", b.label); e.onclick = () => send({ type: b.type, id: b.id }); buttons.append(e); }
-    row.append(words, buttons);
-    return row;
+function button(b, cls, locked) {
+  const e = el("button", cls, b.label);
+  e.disabled = locked;
+  e.onclick = () => send({ type: b.type, id: b.id, path: b.path });
+  return e;
+}
+function row(r) {
+  const e = el("div", r.lead || !r.choices.length ? "row" : "row asking", ""), main = el("div", "main", ""), words = el("p", "", "");
+  if (r.text) e.append(el("p", "part", r.text));
+  words.append(el("span", "title " + r.look, r.title), el("span", "detail", r.detail && " " + r.detail));
+  main.append(words, ...r.buttons.map((b) => button(b, "", r.locked)));
+  e.append(main);
+  if (r.note) e.append(el("p", "note", r.note));
+  if (r.choices.length) {
+    const choices = el("div", "choices", "");
+    if (r.lead) choices.append(el("span", "lead", r.lead));
+    choices.append(...r.choices.map((b) => button(b, b.type === "other" ? "quiet" : "", r.locked)));
+    e.append(choices);
+  }
+  return e;
+}
+// Returns how tall the message wants to be.
+function show(groups) {
+  rows.replaceChildren(...groups.map((g, i) => {
+    const group = el("div", "group", ""), top = el("div", "top", "");
+    top.append(el("p", "", g.heard), ...g.buttons.map((b) => button(b, "quiet", false)));
+    if (i === 0) {
+      const close = button({ label: "✕", type: "close" }, "quiet", false);
+      close.setAttribute("aria-label", "Close");
+      top.append(close);
+    }
+    group.append(top, ...g.rows.map(row));
+    return group;
   }));
+  if (groups.length > count) setTimeout(() => rows.lastChild && rows.lastChild.scrollIntoView(), 50);
+  count = groups.length;
+  return rows.scrollHeight;
 }`,
 );

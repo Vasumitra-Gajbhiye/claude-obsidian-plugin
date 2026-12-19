@@ -1,4 +1,4 @@
-import { BOX_HTML, TOAST_HTML, type ToastData, type ToastRow } from "./pages";
+import { BOX_HTML, TOAST_HTML, type ToastGroup } from "./pages";
 
 /** The few Electron features used here, reached through Obsidian's own window. */
 interface Win {
@@ -50,7 +50,7 @@ export function unregisterHotkey(key: string): void {
   }
 }
 
-export type PageAction = { type: string; text?: string; id?: string; force?: boolean };
+export type PageAction = { type: string; text?: string; id?: string; path?: string; force?: boolean };
 
 /**
  * A small always-on-top window. Its page has no access to Node or the vault: it only hands back
@@ -111,8 +111,8 @@ class FloatingWindow {
     }
   }
 
-  async call(fn: string, data: unknown): Promise<void> {
-    await (await this.ready()).webContents.executeJavaScript(`${fn}(${JSON.stringify(data)})`, true);
+  async call(fn: string, data: unknown): Promise<unknown> {
+    return (await this.ready()).webContents.executeJavaScript(`${fn}(${JSON.stringify(data)})`, true);
   }
 
   isVisible(): boolean {
@@ -136,7 +136,9 @@ function workArea() {
 }
 
 const BOX = { width: 660, height: 420 };
-const TOAST_WIDTH = 400;
+const TOAST_WIDTH = 428;
+/** The see-through space above and below the message, and its border. */
+const TOAST_EDGES = 28;
 
 /** The box you type into, shown over whatever app is in front. */
 export class CaptureBox {
@@ -223,25 +225,35 @@ export class CaptureBox {
 export class Toast {
   private window: FloatingWindow;
   private timer = 0;
+  private area = { x: 0, y: 0, width: 0, height: 0 };
+  private height = 0;
 
-  constructor(onAction: (a: PageAction) => void) {
+  /** `onAction` also gets "close" when the person closes it, and "hidden" when its time is up. */
+  constructor(private onAction: (a: PageAction) => void) {
     this.window = new FloatingWindow(TOAST_HTML, false, (a) => {
-      if (a.type === "enter") window.clearTimeout(this.timer);
-      else if (a.type === "leave") this.hideIn(3000);
-      else if (a.type === "close") this.window.hide();
-      else onAction(a);
+      if (a.type === "close") this.hide();
+      onAction(a);
     });
   }
 
-  async show(data: ToastData): Promise<void> {
+  /** Opens the window ahead of time, so the first message is instant. */
+  async prepare(): Promise<void> {
+    this.place(await this.window.ready(), 10);
+  }
+
+  /** Shows this for a while, or changes what is already showing without closing it. */
+  async show(groups: ToastGroup[], ms: number): Promise<void> {
+    window.clearTimeout(this.timer);
     const win = await this.window.ready();
-    const lines = (r: ToastRow) => (r.tall ? Math.min(4, Math.ceil(r.detail.length / 38)) : 1);
-    const height = 60 + data.rows.reduce((sum, r) => sum + 48 + lines(r) * 19, 0);
-    const area = workArea();
-    win.setBounds({ x: area.x + area.width - TOAST_WIDTH - 8, y: area.y + 8, width: TOAST_WIDTH, height });
-    await this.window.call("show", data);
-    win.showInactive();
-    this.hideIn(data.sticky ? 20_000 : 6000);
+    if (!this.window.isVisible()) {
+      // It stays on the screen it opened on. The width has to be right before the height is measured.
+      this.area = workArea();
+      this.place(win, this.height);
+    }
+    const wanted = Number(await this.window.call("show", groups)) + TOAST_EDGES;
+    this.place(win, Math.min(wanted, Math.round(this.area.height * 0.7)));
+    if (!this.window.isVisible()) win.showInactive();
+    this.hideIn(ms);
   }
 
   hide(): void {
@@ -254,8 +266,29 @@ export class Toast {
     this.window.destroy();
   }
 
-  private hideIn(ms: number): void {
+  private place(win: Win, height: number): void {
+    this.height = height;
+    win.setBounds({ ...this.corner(), width: TOAST_WIDTH, height });
+  }
+
+  private corner(): { x: number; y: number } {
+    return { x: this.area.x + this.area.width - TOAST_WIDTH - 8, y: this.area.y + 8 };
+  }
+
+  /** Never closes under the mouse, and leaves a moment after the mouse has gone. */
+  private hideIn(ms: number, wasOver = false): void {
     window.clearTimeout(this.timer);
-    this.timer = window.setTimeout(() => this.window.hide(), ms);
+    this.timer = window.setTimeout(() => {
+      if (this.mouseIsOver()) return this.hideIn(500, true);
+      if (wasOver) return this.hideIn(3000);
+      this.hide();
+      this.onAction({ type: "hidden" });
+    }, ms);
+  }
+
+  private mouseIsOver(): boolean {
+    const mouse = remote().screen.getCursorScreenPoint();
+    const { x, y } = this.corner();
+    return mouse.x >= x && mouse.x < x + TOAST_WIDTH && mouse.y >= y && mouse.y < y + this.height;
   }
 }
