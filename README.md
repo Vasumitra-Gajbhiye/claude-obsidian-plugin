@@ -11,11 +11,23 @@ An Obsidian plugin. Press a hotkey in any app and type a thought, link or to-do,
 - Asks when it isn't sure, before making a folder, and about links with no description
 - Lets you undo or move anything it filed
 
+## The corner message
+
+As soon as a capture is saved, a message in the corner shows the words and that a place is being found. The same message then shows where they went.
+
+- **Move to** offers up to three other likely places. One click moves it there, and the place it came from becomes a choice.
+- When it isn't sure, its best guesses are buttons. One click files it.
+- **Other…** opens the full search in Obsidian.
+- **Undo** takes the words out again, wherever they were moved to. **Edit** replaces what was filed once you press Enter.
+- Several things said at once each get their own line and choices.
+- It stays for 10 seconds, or 20 when it is asking, and never closes under the mouse. It doesn't take the keyboard.
+
+Moving something out of To Do also removes its reminder, and keeps its date in the text. Moving something into To Do never makes up a date.
+
 ## Voice
 
 Tap the hotkey to type. Hold it to talk, and let go to file what you said. Press Esc while holding to cancel.
 
-- The corner message shows what was heard, with Edit, Undo and Move. Edit replaces what was filed once you press Enter.
 - Filler words and corrections are cleaned up: "Friday, no, Saturday" becomes "Saturday". No words are added.
 - A recording can last 5 minutes, with a warning 30 seconds before the end.
 - The hotkey must include Option, Command, Control or Shift. Letting go of that key ends the recording.
