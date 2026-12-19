@@ -28,6 +28,18 @@
 5. The text is saved in `Captures`, marked as spoken, and only then is the recording deleted.
 6. Filing carries on as above, with extra rules for fillers and corrections.
 
+## When the box opens over a web page
+
+1. The box opens first. Only then does a small script start, outside Obsidian, so it can't slow the box down.
+2. The script finds the app in front. If it is Chrome or Safari, it reads the front window's title and link, unless the window is private or can't be told from a private one.
+3. With the Accessibility permission, it asks the browser what is selected. It skips passwords and one-line text boxes. Then it looks at the window again, and gives nothing if that changed.
+4. The plugin checks the answer: web links only, no blocked sites, nothing that looks like a secret.
+5. What is left is shown as chips, if the same box is still open and nobody is talking.
+6. Enter hands over the text and the chips that are showing, and nothing else. They are saved together in the capture file.
+7. The model gets the page as one line of JSON and says which items are about it. Code writes the link and quote into the note.
+
+A link pasted on its own has its title looked up while the box is open, so that can be seen and removed too.
+
 ## Where things are
 
 | File | Job |
@@ -38,11 +50,14 @@
 | `src/core/` | Rules with no Obsidian or Node code, all unit tested |
 | `src/core/privacy.ts` | Private folders and the check for passwords and keys |
 | `src/core/prompt.ts` | What the model is told and the shape of its answer |
+| `src/core/page.ts` | What may be used from a page: cleaning, limits and checks |
 | `src/core/check.ts` | Decides whether a suggestion is safe to act on |
 | `src/core/write.ts` | Where and how text is added to a note |
 | `src/core/message.ts` | The words and choices in the corner message |
 | `src/core/voice.ts` | Fillers, corrections, name hints and the WAV format |
 | `src/desktop/` | Mac only: windows, hotkey, model, Reminders |
+| `src/desktop/context.ts` | Reads the page in front from Chrome and Safari |
+| `src/desktop/page-title.ts` | Looks up the title of a pasted link |
 | `src/desktop/voice.ts` | Tap or hold, and what happens to a recording |
 | `src/desktop/recorder.ts` | The microphone |
 | `src/desktop/speech.ts` | Starts, restarts and stops the speech program |
@@ -56,6 +71,8 @@
 - **Private folders are never read or sent,** including their file names.
 - **Possible secrets are held back** before anything is sent.
 - **Recordings never leave the Mac or enter the vault,** because the vault syncs.
+- **Only what was showing in the box is saved or sent.** A window that might be private counts as private.
+- **Words from a page are a stranger's.** They are shown as plain text, escaped in notes, and can't pass for part of a message.
 - **The model only suggests.** It has no tools or file access, and everything it is shown is treated as data, not instructions.
 - **Existing text is never rewritten or deleted.** Every change can be undone.
 - **Phones never load desktop code.** Node and Electron are only reached through `src/desktop/`, with `require` inside functions.
@@ -66,6 +83,12 @@
 
 - The floating windows are Electron panels, so the app in front stays in front. Their pages have no Node access; they hand actions back through `nextAction()`.
 - Obsidian's own app permits microphone access and controlling other apps, so macOS can show those permission prompts for the plugin.
+- The app behind a panel still counts as in front, and macOS says which one that is without a permission.
+- Addressing Chrome by process id from a script can reach another copy of it. `SBApplication` reaches the right one.
+- A Chrome window is private or not from the moment it is made. Guest windows also say `incognito`.
+- Safari doesn't say whether a window is private. Only ordinary ones have a `TabGroupPickerButton`, so one without it counts as private. Check this again for each new version, then raise the number in `context.ts`.
+- A page's password field is hidden only when that field itself is asked. The page around it still reports how long the selection is.
+- Some template plugins run anything starting with `<%`, so `<` from a page is written as `&lt;`.
 - Electron's global shortcuts report a key press but not a release. The box has the keyboard while it is open, so its page sees Option come up. It never sees the letter or Space come up.
 - As a backup, the speech program is asked every 400 ms whether a modifier key is still down, so the microphone can't be left on.
 - A window that is about to open is made see-through first, so the last thing it showed doesn't flash up.

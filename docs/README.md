@@ -1,6 +1,6 @@
 # Plans
 
-Phase 1 (typing, filing, undo, Reminders, phone capture) and phase 2 (voice) are done. Each later phase is built on its own, in order.
+Phase 1 (typing, filing, undo, Reminders, phone capture), phase 2 (voice) and phase 3 (the page in front) are done. Each later phase is built on its own, in order.
 
 | Phase | What it adds | Needs |
 |---|---|---|
