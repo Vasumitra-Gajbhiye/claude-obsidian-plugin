@@ -1,3 +1,4 @@
+import { siteOf, type PageInfo } from "./page";
 import type { NewText } from "./types";
 
 const CHECKBOX = /^\s*[-+*] \[[ xX]\] /;
@@ -46,7 +47,9 @@ export function appendix(note: string, text: string, date: string): string {
 
   const gap = note.endsWith("\n") ? "" : "\n";
   // If the note ends with paragraphs separated by blank lines, keep that spacing.
-  const spaced = !isListLine(lastLine(note)) && /\n\s*\n[^\n]*\S\s*$/.test(note) && !isListLine(body);
+  const paragraphs = !isListLine(lastLine(note)) && /\n\s*\n[^\n]*\S\s*$/.test(note) && !isListLine(body);
+  // Without a blank line, text after a quote would be shown as part of it.
+  const spaced = paragraphs || lastLine(note).startsWith(">");
   const blank = spaced && !/\n\s*\n$/.test(note + gap) ? "\n" : "";
   return `${gap}${blank}${stamped}\n`;
 }
@@ -102,9 +105,49 @@ export function newNote(item: NewText, date: string): string {
   );
 }
 
-export function todoLine(text: string, due: string): string {
+export function todoLine(text: string, due: string, page?: PageInfo): string {
   const flat = text.replace(/\s*\n\s*/g, " ").trim();
-  return `- [ ] ${withDue(flat, due)}`;
+  return `- [ ] ${withPage(flat, due, page).replace(/\n/g, "\n  ")}`;
+}
+
+/** What goes in the note: the typed words, then the link and date, then the selected text as a quote. */
+export function withPage(text: string, due: string, page?: PageInfo): string {
+  if (!page) return withDue(text, due);
+  const link = page.link ? markdownLink(page) : "";
+  // After a list the link would look like part of its last entry.
+  const isList = isListLine(text) && text.includes("\n");
+  const first = [...(isList ? [link, text] : [text, link])].filter(Boolean).join(isList ? "\n" : " ");
+  const quote = page.quote && page.quote.split("\n").map((l) => `> ${escapeLine(l)}`.trimEnd()).join("\n");
+  return [withDue(first, due), quote].filter(Boolean).join("\n");
+}
+
+function markdownLink({ title, link }: PageInfo): string {
+  const address = link
+    .replace(/%(?![\da-f]{2})/gi, "%25")
+    .replace(/[()<>[\]\\`$|\s]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase().padStart(2, "0")}`);
+  return `[${escapeText(title || siteOf(link))}](${address})`;
+}
+
+/**
+ * Keeps a stranger's words as plain text: no formatting, links, tags, comments, HTML or template code.
+ * "<" becomes an entity because some plugins run anything that starts with "<%", even after a backslash.
+ */
+function escapeText(text: string): string {
+  return text
+    .replace(/[\\`*_[\]$~^|]/g, "\\$&")
+    .replace(/&(?=#?\w+;)/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/#(?=\S)/g, "\\#")
+    .replace(/%%/g, "\\%\\%")
+    .replace(/==/g, "\\=\\=")
+    .replace(/::/g, ":\\:");
+}
+
+/** Also stops a line from starting a list, heading, quote or rule. */
+function escapeLine(line: string): string {
+  return escapeText(line)
+    .replace(/^([-+>#=])/, "\\$1")
+    .replace(/^(\d+)([.)])(?=\s|$)/, "$1\\$2");
 }
 
 /** Keeps the date of a to-do readable, also when it is moved to an ordinary note. */
