@@ -2,6 +2,7 @@ import { isBareLink, urlsIn } from "./links";
 import { isInside } from "./privacy";
 import type { FilingItem, ItemAction, Place, VaultIndex } from "./types";
 import { CORRECTION, isFiller } from "./voice";
+import { withoutBox } from "./write";
 
 const ACTIONS: ItemAction[] = ["append", "create", "todo", "ask"];
 const DUE = /^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2})?$/;
@@ -73,7 +74,7 @@ function checkItem({ others, ...item }: Suggested, vault: Places): FilingItem {
       const reason = "Which note should this list go in?";
       return { ...item, action: "ask", path: "", due: "", related: [], places: vault.offer(others, item.text), reason };
     }
-    const text = item.text.replace(/^[-+*] (?:\[[ xX]\] )?/, "");
+    const text = withoutBox(item.text);
     return { ...item, text, path: "", related: [], places: vault.offer(others, text, vault.todo) };
   }
 
