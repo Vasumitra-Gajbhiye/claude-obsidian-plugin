@@ -45,6 +45,8 @@ export interface MessageActions {
 /** The corner message: what was heard, where each part went, and one click to correct it. */
 export class CornerMessage {
   private captures: Shown[] = [];
+  /** Something said is being turned into text, so there are no words to show yet. */
+  private isWriting = false;
   /** Closed by the person before filing finished. They come back only to ask something. */
   private closed = new Set<string>();
 
@@ -54,10 +56,17 @@ export class CornerMessage {
     private actions: MessageActions,
   ) {}
 
+  writing(on: boolean): void {
+    if (this.isWriting === on) return;
+    this.isWriting = on;
+    this.draw();
+  }
+
   /** The words are saved, and filing is about to start. `instead` is the capture this one corrects. */
   finding(id: string, text: string, voice: boolean, instead?: Shown | null): void {
     if (this.captures.some((c) => c.id === id)) return;
     if (instead) instead.id = id;
+    this.isWriting = false; // The words take its place.
     this.put({ id, text, voice, finding: true, items: [] });
   }
 
@@ -72,6 +81,7 @@ export class CornerMessage {
   problem(problem: string, id = "", canRetry = false): void {
     const text = this.captures.find((c) => c.id === id)?.text ?? "";
     this.closed.delete(id);
+    if (!id) this.isWriting = false;
     this.put({ id, text, voice: false, finding: false, items: [], problem, canRetry });
   }
 
@@ -84,6 +94,7 @@ export class CornerMessage {
     if (action.type === "hidden" || action.type === "close") {
       if (action.type === "close") this.captures.filter((c) => c.finding).forEach((c) => this.closed.add(c.id));
       this.captures = [];
+      this.isWriting = false;
       return;
     }
     const capture = this.captures.find((c) => c.id === action.id || c.items.some((i) => i.id === action.id));
@@ -152,10 +163,10 @@ export class CornerMessage {
   }
 
   private draw(): void {
-    if (this.captures.length === 0) return this.toast.hide();
+    if (this.captures.length === 0 && !this.isWriting) return this.toast.hide();
     const asking = this.captures.some((c) => c.canRetry || c.items.some((i) => !i.entry));
-    const ms = this.captures.some((c) => c.finding) ? FINDING_MS : asking ? ASKING_MS : FILED_MS;
-    void this.toast.show(this.captures.map(group), ms);
+    const ms = this.isWriting || this.captures.some((c) => c.finding) ? FINDING_MS : asking ? ASKING_MS : FILED_MS;
+    void this.toast.show([...this.captures.map(group), ...(this.isWriting ? [WRITING] : [])], ms);
   }
 }
 
@@ -169,10 +180,16 @@ function group(c: Shown): ToastGroup {
     rows.push({ ...EMPTY, title: c.problem, buttons });
   }
   const edit = { label: "Edit", type: "edit", id: c.id };
-  return { heard: c.text && `“${shown(c.text)}”`, buttons: c.items.length > 0 ? [edit] : [], rows };
+  return { id: c.id, heard: c.text && `“${shown(c.text)}”`, buttons: c.items.length > 0 ? [edit] : [], rows };
 }
 
 const EMPTY: ToastRow = { text: "", title: "", detail: "", note: "", look: "", buttons: [], choices: [], lead: "", locked: false };
+const WRITING: ToastGroup = {
+  id: "writing",
+  heard: "",
+  buttons: [],
+  rows: [{ ...EMPTY, title: "Writing down what you said…", look: "busy" }],
+};
 
 function itemRow(item: Item, several: boolean): ToastRow {
   const { id, entry, question, places } = item;
@@ -192,7 +209,7 @@ function itemRow(item: Item, several: boolean): ToastRow {
     ...row,
     title: item.moved ? `Moved to ${isNew ? "new note " : ""}${name}` : `${isNew ? "New note" : "Added to"} ${name}`,
     detail: entry.kind === "todo" ? dueLabel(entry.due ?? "") : inFolder(entry.path),
-    look: item.moved ? "done" : "",
+    look: "done",
     buttons: [{ label: "Undo", type: "undo", id }],
     lead: "Move to",
   };

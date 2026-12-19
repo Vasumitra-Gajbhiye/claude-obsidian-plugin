@@ -60,6 +60,7 @@ export default class QuickCapturePlugin extends Plugin {
     });
     const { Voice } = require("./desktop/voice") as typeof import("./desktop/voice");
     this.voice = new Voice(this.box, {
+      writing: (on) => this.message?.writing(on),
       heard: (text, at) => this.onHeard(text, at),
       problem: (message, canRetry) => this.message?.problem(message, "", canRetry),
     }, {

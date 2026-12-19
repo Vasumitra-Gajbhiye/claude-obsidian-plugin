@@ -61,11 +61,12 @@ export async function clearToast(o: TestObsidian): Promise<void> {
 export async function toastText(o: TestObsidian, ms = 10_000): Promise<string> {
   return until("the corner message", async () => {
     const text = await toastNow(o);
-    return text.includes(FINDING) ? "" : text;
+    return text.includes(FINDING) || text.includes(WRITING) ? "" : text;
   }, ms);
 }
 
 export const FINDING = "Finding a place for it";
+export const WRITING = "Writing down what you said";
 
 export async function toastNow(o: TestObsidian): Promise<string> {
   return (await o.toast()).run(() => document.getElementById("rows")!.innerText.replace(/\s+/g, " ").trim());

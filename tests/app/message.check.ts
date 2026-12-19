@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { capture, clearToast, clickToast, FINDING, pick, toastNow, toastText, type, waiting } from "./actions";
+import { capture, clearToast, clickToast, FINDING, pick, toastNow, toastText, type, waiting, WRITING } from "./actions";
 import { FEEDER, MARKER, PACKING, useObsidian } from "./made-up-vault";
 import { PLUGIN } from "./obsidian";
 import { until } from "./page";
@@ -65,6 +65,40 @@ describe("one message", () => {
     await type(o(), "wider perch");
     await says("Added to Bird feeder");
     expect(await toastNow(o())).toMatch(/sleeping bag.*Added to Packing.*wider perch.*Added to Bird feeder/);
+  });
+
+  it("shows that speech is being written down, and closes if there were no words", async () => {
+    await clearToast(o());
+    await plugin((p) => p.message.writing(true));
+    await says(WRITING);
+    await until("it to open", () => plugin((p) => p.toast.window.isVisible()));
+    const faded = async () => (await o().toast()).run(() => document.body.classList.contains("before"));
+    await until("it to be seen", async () => !(await faded()));
+    await plugin((p) => p.message.writing(false));
+    expect(await plugin((p) => p.toast.window.isVisible())).toBe(false);
+    await until("it to be empty", async () => (await toastNow(o())) === "");
+  });
+
+  it("doesn't open after being closed while it was still being drawn", async () => {
+    await clearToast(o());
+    await plugin((p) => {
+      p.message.writing(true);
+      p.message.writing(false);
+    });
+    await new Promise((r) => setTimeout(r, 500));
+    expect(await plugin((p) => p.toast.window.isVisible())).toBe(false);
+    expect(await toastNow(o())).toBe("");
+  });
+
+  it("moves only what is new when it is drawn again", async () => {
+    o().model.willAnswer({ action: "append", path: PACKING_PATH, text: "sleeping bag" });
+    await capture(o(), "sleeping bag");
+    const moving = async () => (await o().toast()).run(() =>
+      document.getAnimations().filter((a) => (a.effect as KeyframeEffect).target !== document.getElementById("rows")).length);
+    await until("it to come to rest", async () => (await moving()) === 0);
+    await plugin((p) => p.message.draw());
+    await new Promise((r) => setTimeout(r, 50));
+    expect(await moving()).toBe(0);
   });
 
   it("stays while the mouse is over it, and goes after", async () => {

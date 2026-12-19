@@ -13,7 +13,7 @@ An Obsidian plugin. Press a hotkey in any app and type a thought, link or to-do,
 
 ## The corner message
 
-As soon as a capture is saved, a message in the corner shows the words and that a place is being found. The same message then shows where they went.
+While speech is being turned into text, a message in the corner says so. As soon as a capture is saved, it shows the words and that a place is being found. The same message then shows where they went.
 
 - **Move to** offers up to three other likely places. One click moves it there, and the place it came from becomes a choice.
 - When it isn't sure, its best guesses are buttons. One click files it.
@@ -28,6 +28,7 @@ Moving something out of To Do also removes its reminder, and keeps its date in t
 
 Tap the hotkey to type. Hold it to talk, and let go to file what you said. Press Esc while holding to cancel.
 
+- While you talk, ribbons in the listening bar move with your voice. With Reduce Motion on in macOS, they stay calmer.
 - Filler words and corrections are cleaned up: "Friday, no, Saturday" becomes "Saturday". No words are added.
 - A recording can last 5 minutes, with a warning 30 seconds before the end.
 - The hotkey must include Option, Command, Control or Shift. Letting go of that key ends the recording.
