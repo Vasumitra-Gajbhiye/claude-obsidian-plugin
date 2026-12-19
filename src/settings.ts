@@ -1,3 +1,5 @@
+import type { PageInfo } from "./core/page";
+
 export interface Settings {
   hotkey: string;
   model: string;
@@ -42,6 +44,8 @@ export interface LogEntry {
   path: string;
   kind: "append" | "create" | "todo";
   added: string;
+  /** The page that was filed with it, so that it moves along. */
+  page?: PageInfo;
   /** The date of a to-do, kept when it is moved to a note so it can come back. */
   due?: string;
   reminderId?: string;

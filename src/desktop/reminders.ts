@@ -1,11 +1,12 @@
 import { run } from "./run";
 
-const ADD = `function run([name, day, time]) {
+const ADD = `function run([name, day, time, body]) {
   const app = Application("Reminders");
   const [y, m, d] = day.split("-").map(Number);
   const [h, min] = (time || "0:0").split(":").map(Number);
   const date = new Date(y, m - 1, d, h, min);
-  const reminder = app.Reminder(time ? { name, dueDate: date, remindMeDate: date } : { name, alldayDueDate: date });
+  const when = time ? { dueDate: date, remindMeDate: date } : { alldayDueDate: date };
+  const reminder = app.Reminder({ name, ...when, ...(body ? { body } : {}) });
   app.defaultList().reminders.push(reminder);
   return reminder.id();
 }`;
@@ -17,10 +18,10 @@ const REMOVE = `function run([id]) {
 // Long enough to answer the permission prompt macOS shows the first time.
 const TIMEOUT_MS = 60_000;
 
-/** Adds to the default Reminders list and returns the new reminder's id. */
-export async function addReminder(name: string, due: string): Promise<string> {
+/** Adds to the default Reminders list and returns the new reminder's id. `notes` go under its name. */
+export async function addReminder(name: string, due: string, notes = ""): Promise<string> {
   const [day = "", time = ""] = due.split("T");
-  return (await script(ADD, [name, day, time])).trim();
+  return (await script(ADD, [name, day, time, notes])).trim();
 }
 
 export async function removeReminder(id: string): Promise<void> {

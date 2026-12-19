@@ -1,3 +1,5 @@
+import { pageOf } from "../core/capture-file";
+import { pageName } from "../core/page";
 import { App, Modal, Setting } from "obsidian";
 import type { Filer, Question } from "../filer";
 import { NotePicker } from "./note-picker";
@@ -29,7 +31,7 @@ export class QuestionsModal extends Modal {
       return;
     }
     for (const q of questions) {
-      const text = q.status === "private" ? "Hidden, because it may be a password or key" : q.text;
+      const text = q.status === "private" ? "Hidden, because it may be a password or key" : q.text || pageName(pageOf(q));
       const row = new Setting(this.contentEl).setName(text.slice(0, 200)).setDesc(q.reason ?? "");
       const suggested = q.suggested;
       if (suggested) {

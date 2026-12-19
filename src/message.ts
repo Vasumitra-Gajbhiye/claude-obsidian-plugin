@@ -1,6 +1,7 @@
-import type { Capture } from "./core/capture-file";
+import { pageOf, type Capture } from "./core/capture-file";
 import { MAX_PLACES } from "./core/check";
 import { dueLabel, firstLine, inFolder, noteName, placeLabel, placesAfter } from "./core/message";
+import { pageName, type PageInfo } from "./core/page";
 import { looksSecret } from "./core/privacy";
 import type { Place } from "./core/types";
 import type { ToastButton, ToastGroup, ToastRow } from "./desktop/pages";
@@ -27,6 +28,8 @@ export interface Shown {
   id: string;
   text: string;
   voice: boolean;
+  /** The page filed with it, for when it is corrected. */
+  page?: PageInfo | null;
   finding: boolean;
   items: Item[];
   problem?: string;
@@ -63,11 +66,11 @@ export class CornerMessage {
   }
 
   /** The words are saved, and filing is about to start. `instead` is the capture this one corrects. */
-  finding(id: string, text: string, voice: boolean, instead?: Shown | null): void {
+  finding(id: string, text: string, voice: boolean, instead?: Shown | null, page?: PageInfo | null): void {
     if (this.captures.some((c) => c.id === id)) return;
     if (instead) instead.id = id;
     this.isWriting = false; // The words take its place.
-    this.put({ id, text, voice, finding: true, items: [] });
+    this.put({ id, text, voice, page, finding: true, items: [] });
   }
 
   done(id: string, capture: Capture, outcomes: Outcome[], instead?: Shown | null): void {
@@ -75,14 +78,14 @@ export class CornerMessage {
     const wasClosed = this.closed.delete(id);
     if (wasClosed && !outcomes.some((o) => o.question)) return;
     const items = outcomes.map((o) => ({ ...o, id: crypto.randomUUID() }));
-    this.put({ id, text: capture.text, voice: !!capture.voice, finding: false, items });
+    this.put({ id, text: capture.text, voice: !!capture.voice, page: pageOf(capture), finding: false, items });
   }
 
   problem(problem: string, id = "", canRetry = false): void {
-    const text = this.captures.find((c) => c.id === id)?.text ?? "";
+    const { text = "", page } = this.captures.find((c) => c.id === id) ?? {};
     this.closed.delete(id);
     if (!id) this.isWriting = false;
-    this.put({ id, text, voice: false, finding: false, items: [], problem, canRetry });
+    this.put({ id, text, page, voice: false, finding: false, items: [], problem, canRetry });
   }
 
   remove(capture: Shown): void {
@@ -180,7 +183,9 @@ function group(c: Shown): ToastGroup {
     rows.push({ ...EMPTY, title: c.problem, buttons });
   }
   const edit = { label: "Edit", type: "edit", id: c.id };
-  return { id: c.id, heard: c.text && `“${shown(c.text)}”`, buttons: c.items.length > 0 ? [edit] : [], rows };
+  // With nothing typed, the page is what was saved.
+  const heard = c.text ? `“${shown(c.text)}”` : shown(pageName(c.page));
+  return { id: c.id, heard, buttons: c.items.length > 0 ? [edit] : [], rows };
 }
 
 const EMPTY: ToastRow = { text: "", title: "", detail: "", note: "", look: "", buttons: [], choices: [], lead: "", locked: false };
@@ -193,7 +198,8 @@ const WRITING: ToastGroup = {
 
 function itemRow(item: Item, several: boolean): ToastRow {
   const { id, entry, question, places } = item;
-  const text = several ? shown(firstLine((entry ?? question)!.text)) : "";
+  const about = entry ? entry.page : question && pageOf(question);
+  const text = several ? shown(firstLine((entry ?? question)!.text) || pageName(about)) : "";
   const button = (p: Place): ToastButton => ({ label: placeLabel(p, places), type: "place", id, path: p.path });
   const choices = [...places.map(button), { label: "Other…", type: "other", id }];
   const row = { ...EMPTY, text, choices, note: item.note ?? "", locked: !!item.busy };

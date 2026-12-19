@@ -1,10 +1,11 @@
 import { App, normalizePath, TFile } from "obsidian";
-import { captureName, readCapture, writeCapture, type Capture } from "./core/capture-file";
+import { captureName, pageFields, pageOf, readCapture, writeCapture, type Capture } from "./core/capture-file";
 import { checkItems, cleanPath, type Rules } from "./core/check";
+import { cleanLink, keepSafe, pageName, type PageInfo } from "./core/page";
 import { isInside, looksSecret } from "./core/privacy";
 import { buildMessage, localDate, localIso } from "./core/prompt";
 import type { NewText, Place, VaultIndex } from "./core/types";
-import { addTo, appendix, newNote, removeAdded, todoLine, withDue, withoutBox } from "./core/write";
+import { addTo, appendix, newNote, removeAdded, todoLine, withDue, withoutBox, withPage } from "./core/write";
 import type { LogEntry, PluginData, Settings } from "./settings";
 
 export interface Question extends Capture {
@@ -27,8 +28,8 @@ export interface FilerEvents {
 
 /** The parts that only exist on a computer, passed in so this file also loads on a phone. */
 export interface DesktopTools {
-  askModel(message: string, voice: boolean, model: string, binary: string): Promise<unknown>;
-  addReminder(name: string, due: string): Promise<string>;
+  askModel(message: string, voice: boolean, hasPage: boolean, model: string, binary: string): Promise<unknown>;
+  addReminder(name: string, due: string, notes?: string): Promise<string>;
   removeReminder(id: string): Promise<void>;
 }
 
@@ -37,6 +38,8 @@ export interface CaptureOptions {
   voice?: boolean;
   /** When it was said or typed, if that wasn't just now. */
   at?: Date;
+  /** The page that was showing in the box. */
+  page?: PageInfo | null;
 }
 
 const flags = (o: CaptureOptions) => ({ notSecret: o.notSecret ? "yes" : undefined, voice: o.voice ? "yes" : undefined });
@@ -67,7 +70,7 @@ export class Filer {
     const now = options.at ?? new Date();
     await this.ensureFolder(this.settings.capturesFolder);
     const path = normalizePath(`${this.settings.capturesFolder}/${captureName(now)}`);
-    const capture = { text: text.trim(), captured: localIso(now), device, ...flags(options) };
+    const capture = { text: text.trim(), captured: localIso(now), device, ...flags(options), ...pageFields(keepSafe(options.page)) };
     return this.app.vault.create(path, writeCapture(capture));
   }
 
@@ -98,7 +101,11 @@ export class Filer {
   /** Files an unanswered capture where the person said, then clears it. Returns a message if it can't. */
   async answer(q: Question, path: string): Promise<LogEntry | string> {
     if (!this.app.vault.getFileByPath(q.file.path)) return "That was already dealt with.";
-    const entry = await this.put(this.textFor(path, q.text), q.file.path);
+    const page = pageOf(q);
+    // Picking a note by hand is also a way to file a link that was held back.
+    const safe = keepSafe(page) ?? (page && cleanLink(page.link) ? page : null);
+    if (!q.text && !safe) return "There is nothing in it that can be filed.";
+    const entry = await this.put(this.textFor(path, q.text, "", safe), q.file.path);
     await this.record([entry]);
     await this.clear(q.file);
     return entry;
@@ -109,8 +116,8 @@ export class Filer {
   }
 
   /** Puts text straight into a note the person picked, without the model seeing it. */
-  async fileDirectly(text: string, path: string): Promise<LogEntry> {
-    const entry = await this.put(this.textFor(path, text.trim()), "");
+  async fileDirectly(text: string, path: string, page: PageInfo | null = null): Promise<LogEntry> {
+    const entry = await this.put(this.textFor(path, text.trim(), "", keepSafe(page)), "");
     await this.record([entry]);
     return entry;
   }
@@ -160,7 +167,7 @@ export class Filer {
     const stuck = await this.stuck(entry);
     if (stuck) return stuck;
     if (path === entry.path) return entry;
-    const moved = await this.put(this.textFor(path, entry.text, entry.due), entry.captureFile);
+    const moved = await this.put(this.textFor(path, entry.text, entry.due, entry.page), entry.captureFile);
     const problem = await this.undo(entry);
     if (!entry.undone) {
       // It was edited in the moment between checking and moving.
@@ -189,9 +196,9 @@ export class Filer {
   }
 
   /** Text for a note the person picked. In the to-do note it becomes a to-do, unless it is a list. */
-  private textFor(path: string, text: string, due = ""): NewText {
+  private textFor(path: string, text: string, due = "", page?: PageInfo | null): NewText {
     const todo = path === this.todoPath && !text.trim().includes("\n");
-    return { action: todo ? "todo" : "append", path, text: todo ? withoutBox(text) : text, due, related: [] };
+    return { action: todo ? "todo" : "append", path, text: todo ? withoutBox(text) : text, due, related: [], page: page ?? undefined };
   }
 
   /** Whether a suggested place can still be used. Things may have changed since it was offered. */
@@ -246,7 +253,8 @@ export class Filer {
     try {
       const capture = readCapture(await this.app.vault.read(file));
       // An empty file is usually one that iCloud hasn't finished downloading.
-      if (capture.status || capture.text === "") return;
+      const hadPage = !!pageOf(capture);
+      if (capture.status || (capture.text === "" && !hadPage)) return;
       // Already filed, but the app closed before the capture was cleared.
       if (this.data.log.some((e) => e.captureFile === file.path)) return await this.clear(file);
 
@@ -257,13 +265,19 @@ export class Filer {
         });
         return this.events.done([{ question: held, places: [] }], capture, file.path);
       }
+      // Checked again here, because a capture file can come from anywhere.
+      const page = keepSafe(pageOf(capture));
+      if (!page && capture.text === "") {
+        const held = await this.hold(file, capture, { status: "private", reason: "This link may be private, so it wasn't sent anywhere." });
+        return this.events.done([{ question: held, places: [] }], capture, file.path);
+      }
 
       // The model tool keeps trying for minutes without a connection, so don't start it.
       if (!navigator.onLine) throw new Error("No internet.");
       const index = await this.index();
-      const message = buildMessage(capture.text, index, this.settings.hints, capturedAt(capture));
-      const raw = await this.tools!.askModel(message, !!capture.voice, this.settings.model, this.settings.binary);
-      const items = checkItems(raw, capture.text, index, this.rules(), !!capture.voice);
+      const message = buildMessage(capture.text, index, this.settings.hints, capturedAt(capture), page);
+      const raw = await this.tools!.askModel(message, !!capture.voice, !!page, this.settings.model, this.settings.binary);
+      const items = checkItems(raw, capture.text, index, this.rules(), !!capture.voice, page);
 
       const filed: Outcome[] = [];
       const unsure = items.filter((i) => i.action === "ask");
@@ -282,9 +296,10 @@ export class Filer {
       // Questions get their own files before the original is cleared.
       const asked: Outcome[] = [];
       for (const item of unsure) {
-        const own = await this.capture(item.text, capture.device ?? "", { voice: !!capture.voice });
+        const own = await this.capture(item.text, capture.device ?? "", { voice: !!capture.voice, page: item.page });
         const question = await this.hold(own, capture, {
           text: item.text,
+          ...pageFields(item.page),
           status: "question",
           suggested: item.path,
           reason: item.reason,
@@ -313,12 +328,12 @@ export class Filer {
 
   private async put(item: NewText, captureFile: string): Promise<LogEntry> {
     const today = this.settings.addDates ? localDate(new Date()) : "";
-    const entry = { id: crypto.randomUUID(), at: localIso(new Date()), captureFile, text: item.text, due: item.due || undefined };
-    const text = withDue(item.text, item.due);
+    const entry = { id: crypto.randomUUID(), at: localIso(new Date()), captureFile, text: item.text, due: item.due || undefined, page: item.page };
+    const text = withPage(item.text, item.due, item.page);
 
     if (item.action === "todo") {
       const path = this.todoPath;
-      const added = await this.add(path, todoLine(item.text, item.due), "");
+      const added = await this.add(path, todoLine(item.text, item.due, item.page), "");
       const reminderId = item.due && this.settings.useReminders ? await this.remind(item) : undefined;
       return { ...entry, path, kind: "todo", ...added, reminderId };
     }
@@ -350,7 +365,7 @@ export class Filer {
 
   private async remind(item: NewText): Promise<string | undefined> {
     try {
-      return await this.tools?.addReminder(item.text.replace(/\s+/g, " "), item.due);
+      return await this.tools?.addReminder(item.text.replace(/\s+/g, " ") || pageName(item.page), item.due, item.page?.link);
     } catch (e) {
       console.error("Quick Capture Filing:", e);
       this.events.problem(`Added to ${this.settings.todoNote}, but Reminders couldn't be reached.`);
@@ -360,7 +375,7 @@ export class Filer {
 
   private async record(entries: LogEntry[]): Promise<void> {
     // Undo still works on the entry itself, but secrets are never copied into the saved log.
-    const safe = entries.filter((e) => !looksSecret(e.text) && !isInside(e.path, this.settings.blockedFolders));
+    const safe = entries.filter((e) => !looksSecret(`${e.text}\n${e.page?.quote ?? ""}`) && !isInside(e.path, this.settings.blockedFolders));
     this.data.log.push(...safe);
     this.data.log.splice(0, Math.max(0, this.data.log.length - LOG_LIMIT));
     await this.save();
