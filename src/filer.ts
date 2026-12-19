@@ -12,8 +12,8 @@ export interface Question extends Capture {
 }
 
 export interface FilerEvents {
-  filed(entries: LogEntry[]): void;
-  question(q: Question): void;
+  /** One capture was dealt with: what was filed, and what still needs an answer. */
+  done(entries: LogEntry[], questions: Question[]): void;
   problem(message: string): void;
 }
 
@@ -45,11 +45,12 @@ export class Filer {
   }
 
   /** Saves what was typed straight away. Filing happens afterwards, so nothing is lost if it fails. */
-  async capture(text: string, device: string): Promise<TFile> {
+  async capture(text: string, device: string, notSecret = false): Promise<TFile> {
     const now = new Date();
     await this.ensureFolder(this.settings.capturesFolder);
     const path = normalizePath(`${this.settings.capturesFolder}/${captureName(now)}`);
-    return this.app.vault.create(path, writeCapture({ text: text.trim(), captured: localIso(now), device }));
+    const capture = { text: text.trim(), captured: localIso(now), device, notSecret: notSecret ? "yes" : undefined };
+    return this.app.vault.create(path, writeCapture(capture));
   }
 
   /** Files everything that is waiting. Safe to call at any time; runs never overlap. */
@@ -167,11 +168,12 @@ export class Filer {
       // Already filed, but the app closed before the capture was cleared.
       if (this.data.log.some((e) => e.captureFile === file.path)) return await this.clear(file);
 
-      if (looksSecret(capture.text)) {
-        return await this.hold(file, capture, {
+      if (looksSecret(capture.text) && !capture.notSecret) {
+        const held = await this.hold(file, capture, {
           status: "private",
           reason: "This looks like a password or key, so it wasn't sent anywhere.",
         });
+        return this.events.done([], [held]);
       }
 
       const index = await this.index();
@@ -194,18 +196,21 @@ export class Filer {
         }
       }
       // Questions get their own files before the original is cleared.
+      const questions: Question[] = [];
       for (const item of unsure) {
         const own = await this.capture(item.text, capture.device ?? "");
-        await this.hold(own, capture, {
-          text: item.text,
-          status: "question",
-          suggested: item.path,
-          reason: item.reason,
-        });
+        questions.push(
+          await this.hold(own, capture, {
+            text: item.text,
+            status: "question",
+            suggested: item.path,
+            reason: item.reason,
+          }),
+        );
       }
       await this.clear(file);
       this.failures.delete(file.path);
-      if (entries.length > 0) this.events.filed(entries);
+      this.events.done(entries, questions);
     } catch (e) {
       const count = (failed?.count ?? 0) + 1;
       const minutes = RETRY_MINUTES[Math.min(count, RETRY_MINUTES.length) - 1]!;
@@ -215,10 +220,10 @@ export class Filer {
     }
   }
 
-  private async hold(file: TFile, capture: Capture, change: Partial<Capture>): Promise<void> {
+  private async hold(file: TFile, capture: Capture, change: Partial<Capture>): Promise<Question> {
     const held = { ...capture, ...change };
     await this.app.vault.modify(file, writeCapture(held));
-    this.events.question({ ...held, file });
+    return { ...held, file };
   }
 
   private async put(item: FilingItem, captureFile: string): Promise<LogEntry> {
