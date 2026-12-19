@@ -1,4 +1,5 @@
 import { isBareLink, urlsIn } from "./links";
+import type { PageInfo } from "./page";
 import { isInside } from "./privacy";
 import type { FilingItem, ItemAction, Place, VaultIndex } from "./types";
 import { CORRECTION, isFiller } from "./voice";
@@ -17,7 +18,7 @@ export interface Rules {
 }
 
 /** What the model said about one item, before its places are checked. */
-type Suggested = Omit<FilingItem, "places"> & { others: string[] };
+type Suggested = Omit<FilingItem, "places" | "page"> & { others: string[]; about: boolean };
 
 /**
  * Turns the model's answer into items that are safe to act on. The model only suggests:
@@ -29,15 +30,17 @@ export function checkItems(
   index: VaultIndex,
   rules: Rules,
   voice = false,
+  page?: PageInfo | null,
 ): FilingItem[] {
   const ask = (reason: string, path = "", places: Place[] = []): FilingItem[] => [
-    { action: "ask", path, text: capture.trim(), due: "", related: [], places, reason },
+    { action: "ask", path, text: capture.trim(), due: "", related: [], places, reason, ...(page ? { page } : {}) },
   ];
 
   const list = (raw as { items?: unknown } | null)?.items;
   if (!Array.isArray(list)) return ask("No usable answer came back.");
-  const items = list.map(parseItem).filter((i): i is Suggested => i !== null);
-  if (items.length === 0 || items.length !== list.length) return ask("No usable answer came back.");
+  const parsed = list.map((v) => parseItem(v, !!page)).filter((i): i is Suggested => i !== null);
+  if (parsed.length === 0 || parsed.length !== list.length) return ask("No usable answer came back.");
+  const items = page ? aboutPage(parsed, capture.trim(), page) : parsed;
 
   const vault = new Places(index, rules);
   // When the whole capture becomes one question, everywhere that was suggested is still worth offering.
@@ -46,14 +49,20 @@ export function checkItems(
     return ask(`The suggested text didn't match what you ${voice ? "said" : "typed"}.`, "", everywhere());
   }
 
-  const checked = items.map((i) => checkItem(i, vault));
+  const checked = items.map((i): FilingItem => {
+    const { about, ...item } = checkItem(i, vault);
+    return page && about ? { ...item, page } : item;
+  });
   if (isBareLink(capture)) return ask("What is this link for?", checked[0]?.path ?? "", everywhere());
   return checked;
 }
 
-function parseItem(value: unknown): Suggested | null {
+function parseItem(value: unknown, hasPage: boolean): Suggested | null {
   const v = value as Record<string, unknown> | null;
-  if (!v || typeof v.text !== "string" || !v.text.trim()) return null;
+  if (!v || typeof v.text !== "string") return null;
+  const about = hasPage && v.page === true;
+  // Only a page can be filed with nothing typed.
+  if (!v.text.trim() && !about) return null;
   if (!ACTIONS.includes(v.action as ItemAction)) return null;
   const due = typeof v.due === "string" && DUE.test(v.due) && !isNaN(Date.parse(v.due)) ? v.due : "";
   const strings = (list: unknown) => (Array.isArray(list) ? list.filter((r) => typeof r === "string") : []);
@@ -64,10 +73,43 @@ function parseItem(value: unknown): Suggested | null {
     due: v.action === "todo" ? due : "",
     related: strings(v.related),
     others: strings(v.others),
+    about,
   };
 }
 
-function checkItem({ others, ...item }: Suggested, vault: Places): FilingItem {
+/**
+ * Leaves only the person's own words in each item, since code adds the page itself. The page always
+ * goes with at least one item, so the link can't be lost.
+ */
+function aboutPage(items: Suggested[], typed: string, page: PageInfo): Suggested[] {
+  if (!typed) {
+    // Nothing was typed, so there is nothing for the model to have kept, and nothing to do.
+    const first = items[0]!;
+    return [{ ...first, action: first.action === "todo" ? "ask" : first.action, text: "", due: "", about: true }];
+  }
+  const copied = [page.link && page.title && `[${page.title}](${page.link})`, page.link, page.title];
+  const trimmed = items.map((i) => {
+    const text = copied.filter((c) => c && !typed.includes(c)).reduce<string>((t, c) => t.replaceAll(c, ""), i.text).trim();
+    return { ...i, text };
+  });
+  const kept = trimmed.filter((i) => i.text || i.about);
+  const own = kept.length > 0 ? kept : trimmed.slice(0, 1);
+  if (!own.some((i) => i.about)) own[0]!.about = true;
+  const only = own[0]!;
+  // "for my website" isn't worth keeping in the Website note, but a short remark is.
+  if (own.length === 1 && !only.text && !onlySaysWhere(typed, only.path)) only.text = typed;
+  return own;
+}
+
+const WHERE = /^(?:a|add|an|and|for|file|in|into|it|keep|link|my|note|notes|on|our|page|put|save|the|this|that|to|under|with)$/;
+
+/** Whether the words do nothing but name the note, as in "for my website". */
+function onlySaysWhere(typed: string, path: string): boolean {
+  const names = words(path.replace(/\.md$/i, ""));
+  return urlsIn(typed).length === 0 && words(typed).every((w) => WHERE.test(w) || names.some((n) => similar(n, w)));
+}
+
+function checkItem({ others, ...item }: Suggested, vault: Places): FilingItem & { about: boolean } {
   if (item.action === "todo") {
     // A checklist squeezed into one to-do line would be useless, so it gets its own note instead.
     if (isList(item.text)) {
@@ -79,7 +121,7 @@ function checkItem({ others, ...item }: Suggested, vault: Places): FilingItem {
   }
 
   const place = vault.find(item.path);
-  const ask = (reason: string): FilingItem => ({
+  const ask = (reason: string): FilingItem & { about: boolean } => ({
     ...item,
     action: "ask",
     path: place?.path ?? "",

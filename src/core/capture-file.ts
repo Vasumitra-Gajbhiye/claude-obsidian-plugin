@@ -1,3 +1,5 @@
+import type { PageInfo } from "./page";
+
 /** A capture waiting in the captures folder. Plain text files without a header also work. */
 export interface Capture {
   text: string;
@@ -11,9 +13,13 @@ export interface Capture {
   notSecret?: string;
   /** Set when the text was spoken, so filler words may be dropped. */
   voice?: string;
+  /** The page that was in front, as far as it was still showing in the box. Parts that aren't there are left out. */
+  title?: string;
+  link?: string;
+  quote?: string;
 }
 
-const FIELDS = ["captured", "device", "status", "suggested", "reason", "notSecret", "voice"] as const;
+const FIELDS = ["captured", "device", "status", "suggested", "reason", "notSecret", "voice", "title", "link", "quote"] as const;
 
 export function writeCapture(c: Capture): string {
   const head = FIELDS.filter((f) => c[f]).map((f) => `${f}: ${JSON.stringify(c[f])}`);
@@ -36,6 +42,15 @@ export function readCapture(content: string): Capture {
   if (!match || Object.keys(fields).length === 0) return { text: content.trim() };
   const status = fields.status === "question" || fields.status === "private" ? fields.status : undefined;
   return { ...fields, status, text: match[2]!.trim() };
+}
+
+export function pageOf(c: Capture): PageInfo | null {
+  return c.link || c.quote ? { title: c.title ?? "", link: c.link ?? "", quote: c.quote ?? "" } : null;
+}
+
+/** How a page is written in a capture. Without one, all its fields are cleared. */
+export function pageFields(page: PageInfo | null | undefined): Pick<Capture, "title" | "link" | "quote"> {
+  return { title: page?.title || undefined, link: page?.link || undefined, quote: page?.quote || undefined };
 }
 
 export function captureName(now: Date, random = Math.random()): string {

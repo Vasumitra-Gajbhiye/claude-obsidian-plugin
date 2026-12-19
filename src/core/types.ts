@@ -1,3 +1,5 @@
+import type { PageInfo } from "./page";
+
 export type ItemAction = "append" | "create" | "todo" | "ask";
 
 /** Somewhere an item could go. "folder" is a new note that needs a new folder too. */
@@ -16,6 +18,8 @@ export interface FilingItem {
   due: string;
   /** Existing notes worth linking from a newly created note. */
   related: string[];
+  /** The page this is about. Code adds it to the note, so the model can't change or lose it. */
+  page?: PageInfo;
   /** Other places to offer, best first. For "ask" these are the best guesses. Already checked. */
   places: Place[];
   /** Why the plugin decided to ask instead of filing. */

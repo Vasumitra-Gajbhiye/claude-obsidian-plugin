@@ -1,4 +1,5 @@
 import { App, Notice, PluginSettingTab, Setting } from "obsidian";
+import { pageName } from "../core/page";
 import type QuickCapturePlugin from "../main";
 import { DEFAULT_SETTINGS } from "../settings";
 
@@ -90,7 +91,7 @@ export class SettingsTab extends PluginSettingTab {
     if (recent.length === 0) containerEl.createEl("p", { text: "Nothing yet." });
     for (const entry of recent) {
       new Setting(containerEl)
-        .setName(entry.text.slice(0, 120))
+        .setName((entry.text || pageName(entry.page)).slice(0, 120))
         .setDesc(`${entry.path.replace(/\.md$/, "")}, ${entry.at.replace("T", " ")}`)
         .addButton((b) => b.setButtonText("Move").onClick(() => this.plugin.moveEntry(entry, () => this.display())))
         .addButton((b) =>
