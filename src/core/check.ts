@@ -53,7 +53,14 @@ function checkItem(
   folders: Map<string, string>,
   blocked: string[],
 ): FilingItem {
-  if (item.action === "todo") return { ...item, path: "", related: [] };
+  if (item.action === "todo") {
+    // A checklist squeezed into one to-do line would be useless, so it gets its own note instead.
+    const entries = item.text.split("\n").filter((l) => l.trim() !== "").length;
+    if (entries > 1) {
+      return { ...item, action: "ask", path: "", due: "", related: [], reason: "Which note should this list go in?" };
+    }
+    return { ...item, text: item.text.replace(/^[-+*] (?:\[[ xX]\] )?/, ""), path: "", related: [] };
+  }
 
   const path = cleanPath(item.path);
   const ask = (reason: string, suggestion = path ?? ""): FilingItem => ({

@@ -66,6 +66,12 @@ describe("checkItems", () => {
     expect(r?.action).toBe("append");
   });
 
+  it("never squeezes a list into one to-do", () => {
+    const text = "- [ ] charger\n- [ ] laptop";
+    expect(run("charger, laptop", item({ action: "todo", text }))[0]).toMatchObject({ action: "ask", text });
+    expect(run("call mum", item({ action: "todo", text: "- [ ] call mum" }))[0]?.text).toBe("call mum");
+  });
+
   it("keeps valid due dates and drops nonsense ones", () => {
     const due = (d: string) => run("call mum", item({ action: "todo", text: "call mum", due: d }))[0]?.due;
     expect(due("2026-12-20T18:00")).toBe("2026-12-20T18:00");

@@ -30,14 +30,14 @@ Split a capture into separate items only when it holds unrelated thoughts. A lis
 For each item choose one action:
 - append: an existing note clearly fits. "path" is that note, copied exactly.
 - create: no note fits. "path" is a short, clear new title ending in .md, inside the best folder.
-- todo: something the person must do or be reminded of. "path" is "". "due" is a local ISO date (2026-01-31), or date-time (2026-01-31T18:00) if a time of day is given or implied: morning 09:00, afternoon 14:00, evening 18:00, night 21:00. "due" is "" when no date is given. Leave the date words and "remind me to" out of "text".
+- todo: one single thing the person must do or be reminded of. Never a list. "path" is "". "due" is a local ISO date (2026-01-31), or date-time (2026-01-31T18:00) if a time of day is given or implied: morning 09:00, afternoon 14:00, evening 18:00, night 21:00. "due" is "" when no date is given. Leave the date words and "remind me to" out of "text".
 - ask: you are genuinely unsure, or it makes no sense. "path" is your best guess, or "".
 
 Rules:
 - Prefer small, focused notes over long mixed ones.
 - A feature idea or bug for a project that has its own note goes in that note, not in todo.
-- A list of things to pack, buy or bring is one item, not many todos. Write each entry as "- [ ] thing".
-- Otherwise do not add bullets, headings or formatting.
+- A list of things to pack, buy or bring is one item. Use create with a title saying what the list is for, such as "Packing for Goa.md", or append if that same list already has a note. Write each entry on its own line as "- [ ] thing".
+- Otherwise do not add bullets, checkboxes, headings or formatting.
 - Keep the person's exact words and fix only obvious typos. Drop words that only say where it goes, such as "app idea:" or a project name used as a label. Never add, explain or summarise.
 - Copy links exactly. Keep any comment that came with a link.
 - "related" lists up to 2 existing notes with a clear connection, only for create. Otherwise [].
