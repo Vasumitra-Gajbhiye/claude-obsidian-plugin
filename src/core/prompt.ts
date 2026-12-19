@@ -43,6 +43,19 @@ Rules:
 - "related" lists up to 2 existing notes with a clear connection, only for create. Otherwise [].
 - "due" is "" unless the action is todo.`;
 
+/** Added only for spoken captures, so typed ones are handled exactly as before. */
+const VOICE_RULES = `
+
+This capture was spoken and turned into text by a speech model. Besides the rules above:
+- Remove filler: "um", "uh", and "you know", "like", "so" or "well" where they add nothing.
+- When the person corrects themselves, keep only the corrected version. "Friday, no, Saturday" becomes "Saturday". "Eggs, no wait, not eggs" removes the eggs. Dates in "due" follow the correction too.
+- If a word is clearly a misheard name of a note in NOTES, spell it as the note does.
+- Change nothing else. Never add a word that wasn't said, and never reword, shorten or tidy up a sentence.`;
+
+export function systemPrompt(voice: boolean): string {
+  return voice ? SYSTEM_PROMPT + VOICE_RULES : SYSTEM_PROMPT;
+}
+
 const MAX_EXCERPTS = 400;
 const MAX_NOTES = 2000;
 
