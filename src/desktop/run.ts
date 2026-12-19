@@ -2,7 +2,15 @@
 export function run(
   file: string,
   args: string[],
-  options: { input?: string; timeoutMs: number; cwd?: string; env?: Record<string, string | undefined>; signal?: AbortSignal },
+  options: {
+    input?: string;
+    timeoutMs: number;
+    cwd?: string;
+    env?: Record<string, string | undefined>;
+    signal?: AbortSignal;
+    /** Says when everything needed has arrived, so a program that is slow to close isn't waited for. */
+    isComplete?(out: string): boolean;
+  },
 ): Promise<string> {
   const { spawn } = require("child_process") as typeof import("child_process");
   return new Promise((resolve, reject) => {
@@ -13,7 +21,10 @@ export function run(
       child.kill();
       reject(new Error("It took too long to answer."));
     }, options.timeoutMs);
-    child.stdout.setEncoding("utf8").on("data", (d: string) => (out += d));
+    child.stdout.setEncoding("utf8").on("data", (d: string) => {
+      out += d;
+      if (options.isComplete?.(out)) resolve(out);
+    });
     child.stderr.setEncoding("utf8").on("data", (d: string) => (err += d));
     child.stdin.on("error", () => {}); // The exit handler reports why it stopped reading.
     child.on("error", (e) => {
