@@ -9,21 +9,27 @@ Drop or paste a screenshot, photo, PDF or any file into the box, with or without
 3. Files get a readable name based on what they are, not `IMG_4032`.
 4. Text inside pictures and PDFs becomes searchable in phase 4.
 
+## Decided
+
+- Pictures can be sent to the model, after the secret check.
+- All files go in one folder.
+- iCloud storage is currently full. Free some before starting, and keep files small.
+
 ## Prove first
 
-Reading text from images and PDFs on the Mac with Apple's built-in text recognition. Filing then needs only that text. If a picture has no text and no comment, ask, or send a small version of the picture if that is allowed in settings.
+Two things. Reading text from images and PDFs on the Mac with Apple's built-in text recognition, since the secret check needs it. And sending a picture to the model with its tools still switched off. If that can't be done safely, file using the text and comment only.
 
 ## Build
 
 - `attachments` in the capture file, a list from day one.
-- One attachments folder, with a size warning for large files, since iCloud space is shared with everything else.
+- One attachments folder. Pictures are shrunk before saving, large files ask first, and settings show the total size.
 - Location data removed from photos.
 - Undo also bins the file, if nothing else links to it.
 - The screenshot shortcut: take one and attach it in a single step.
 
 ## Privacy
 
-Recognised text goes through the secret check, so a picture of a bank card or backup codes is held back. Pictures themselves are not sent unless that setting is on.
+Recognised text goes through the secret check, so a picture of a bank card or backup codes is held back. That check runs before a picture is sent. Pictures sent to the model are small copies, and a setting turns this off.
 
 ## Not in this phase
 
