@@ -16,6 +16,7 @@
 - A place is checked again when it is clicked. One that has been deleted isn't brought back.
 - A new capture is added underneath, up to three. Questions that leave the message stay in "captures need you".
 - Closing it before filing finishes hides the result, unless there is something to ask.
+- It is drawn again on every change, but only what is new moves. Moving everything each time would make it flicker.
 - With no internet, the model isn't started. The message says the words are saved, and filing is tried again every minute.
 
 ## When the hotkey is held
@@ -23,7 +24,7 @@
 1. The press opens the box and starts recording at once, so the first word isn't lost. If the speech model isn't loaded, it starts loading.
 2. After 350 ms the box turns into the listening bar. Letting go sooner is a tap, and the sound is thrown away.
 3. Letting go stops the microphone. The recording is written next to Obsidian's own settings, outside the vault.
-4. The speech program turns it into text. Unusual words from note titles help it with names.
+4. The corner message says it is being written down. The speech program turns it into text. Unusual words from note titles help it with names.
 5. The text is saved in `Captures`, marked as spoken, and only then is the recording deleted.
 6. Filing carries on as above, with extra rules for fillers and corrections.
 
@@ -67,6 +68,9 @@
 - Obsidian's own app permits microphone access and controlling other apps, so macOS can show those permission prompts for the plugin.
 - Electron's global shortcuts report a key press but not a release. The box has the keyboard while it is open, so its page sees Option come up. It never sees the letter or Space come up.
 - As a backup, the speech program is asked every 400 ms whether a modifier key is still down, so the microphone can't be left on.
+- A window that is about to open is made see-through first, so the last thing it showed doesn't flash up.
+- The ribbons in the listening bar get only the loudness, about 16 times a second, and are drawn in the bar's own page. They stop when it closes.
+- With Reduce Motion on in macOS, nothing slides or drifts, and the ribbons only swell with the voice.
 - The browser's timers run up to a second late while another app covers Obsidian. Voice uses Node's timers instead.
 - The speech model takes 10 to 20 seconds to load the first time ever, while macOS prepares it, and well under a second after that.
 - The model takes about 3 to 5 seconds per capture. Its program takes most of a second to close after answering, so its answer is used as soon as it is complete.
