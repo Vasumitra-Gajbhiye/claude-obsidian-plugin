@@ -1,0 +1,9 @@
+{
+  "id": "quick-capture-filing",
+  "name": "Quick Capture Filing",
+  "version": "0.1.0",
+  "minAppVersion": "1.8.0",
+  "description": "Type a thought, link or to-do anywhere and have it filed into the right note.",
+  "author": "Vasumitra Gajbhiye",
+  "isDesktopOnly": false
+}
