@@ -13,8 +13,9 @@ export const RESULT_SCHEMA = {
           text: { type: "string" },
           due: { type: "string" },
           related: { type: "array", items: { type: "string" } },
+          others: { type: "array", items: { type: "string" } },
         },
-        required: ["action", "path", "text", "due", "related"],
+        required: ["action", "path", "text", "due", "related", "others"],
       },
     },
   },
@@ -41,7 +42,8 @@ Rules:
 - Keep the person's exact words and fix only obvious typos. Drop words that only say where it goes, such as "app idea:" or a project name used as a label. Never add, explain or summarise.
 - Copy links exactly. Keep any comment that came with a link.
 - "related" lists up to 2 existing notes with a clear connection, only for create. Otherwise [].
-- "due" is "" unless the action is todo.`;
+- "due" is "" unless the action is todo.
+- "others" lists up to 3 other places the person might have meant instead, likeliest first. Each is an existing note's path copied exactly, a new title ending in .md inside an existing folder, or "To Do" for the to-do list. Never repeat "path". Use [] when nothing else is likely. Choose the action and "path" first, as if "others" didn't exist.`;
 
 /** Added only for spoken captures, so typed ones are handled exactly as before. */
 const VOICE_RULES = `

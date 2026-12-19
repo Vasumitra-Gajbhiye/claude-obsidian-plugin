@@ -1,10 +1,22 @@
 import { isBareLink, urlsIn } from "./links";
 import { isInside } from "./privacy";
-import type { FilingItem, ItemAction, VaultIndex } from "./types";
+import type { FilingItem, ItemAction, Place, VaultIndex } from "./types";
 import { CORRECTION, isFiller } from "./voice";
 
 const ACTIONS: ItemAction[] = ["append", "create", "todo", "ask"];
 const DUE = /^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2})?$/;
+
+/** How many places are offered for one item. */
+export const MAX_PLACES = 3;
+
+export interface Rules {
+  /** Private, ignored and captures folders. Nothing is ever suggested inside them. */
+  hidden: string[];
+  todoNote: string;
+}
+
+/** What the model said about one item, before its places are checked. */
+type Suggested = Omit<FilingItem, "places"> & { others: string[] };
 
 /**
  * Turns the model's answer into items that are safe to act on. The model only suggests:
@@ -14,84 +26,135 @@ export function checkItems(
   raw: unknown,
   capture: string,
   index: VaultIndex,
-  blocked: string[],
+  rules: Rules,
   voice = false,
 ): FilingItem[] {
-  const ask = (reason: string, path = ""): FilingItem[] => [
-    { action: "ask", path, text: capture.trim(), due: "", related: [], reason },
+  const ask = (reason: string, path = "", places: Place[] = []): FilingItem[] => [
+    { action: "ask", path, text: capture.trim(), due: "", related: [], places, reason },
   ];
 
   const list = (raw as { items?: unknown } | null)?.items;
   if (!Array.isArray(list)) return ask("No usable answer came back.");
-  const items = list.map(parseItem).filter((i): i is FilingItem => i !== null);
+  const items = list.map(parseItem).filter((i): i is Suggested => i !== null);
   if (items.length === 0 || items.length !== list.length) return ask("No usable answer came back.");
+
+  const vault = new Places(index, rules);
+  // When the whole capture becomes one question, everywhere that was suggested is still worth offering.
+  const everywhere = () => vault.offer(items.flatMap((i) => [i.action === "todo" ? TODO : i.path, ...i.others]), capture);
   if (!(voice ? isFaithfulToSpeech : isFaithful)(capture, items)) {
-    return ask(`The suggested text didn't match what you ${voice ? "said" : "typed"}.`);
+    return ask(`The suggested text didn't match what you ${voice ? "said" : "typed"}.`, "", everywhere());
   }
 
-  const byPath = new Map(index.notes.map((n) => [n.path.toLowerCase(), n.path]));
-  const folders = new Map(index.folders.map((f) => [f.toLowerCase(), f]));
-  const checked = items.map((i) => checkItem(i, byPath, folders, blocked));
-
-  if (isBareLink(capture)) return ask("What is this link for?", checked[0]?.path ?? "");
+  const checked = items.map((i) => checkItem(i, vault));
+  if (isBareLink(capture)) return ask("What is this link for?", checked[0]?.path ?? "", everywhere());
   return checked;
 }
 
-function parseItem(value: unknown): FilingItem | null {
+function parseItem(value: unknown): Suggested | null {
   const v = value as Record<string, unknown> | null;
   if (!v || typeof v.text !== "string" || !v.text.trim()) return null;
   if (!ACTIONS.includes(v.action as ItemAction)) return null;
   const due = typeof v.due === "string" && DUE.test(v.due) && !isNaN(Date.parse(v.due)) ? v.due : "";
+  const strings = (list: unknown) => (Array.isArray(list) ? list.filter((r) => typeof r === "string") : []);
   return {
     action: v.action as ItemAction,
     path: typeof v.path === "string" ? v.path : "",
     text: v.text.trim(),
     due: v.action === "todo" ? due : "",
-    related: Array.isArray(v.related) ? v.related.filter((r) => typeof r === "string") : [],
+    related: strings(v.related),
+    others: strings(v.others),
   };
 }
 
-function checkItem(
-  item: FilingItem,
-  byPath: Map<string, string>,
-  folders: Map<string, string>,
-  blocked: string[],
-): FilingItem {
+function checkItem({ others, ...item }: Suggested, vault: Places): FilingItem {
   if (item.action === "todo") {
     // A checklist squeezed into one to-do line would be useless, so it gets its own note instead.
-    const entries = item.text.split("\n").filter((l) => l.trim() !== "").length;
-    if (entries > 1) {
-      return { ...item, action: "ask", path: "", due: "", related: [], reason: "Which note should this list go in?" };
+    if (isList(item.text)) {
+      const reason = "Which note should this list go in?";
+      return { ...item, action: "ask", path: "", due: "", related: [], places: vault.offer(others, item.text), reason };
     }
-    return { ...item, text: item.text.replace(/^[-+*] (?:\[[ xX]\] )?/, ""), path: "", related: [] };
+    const text = item.text.replace(/^[-+*] (?:\[[ xX]\] )?/, "");
+    return { ...item, text, path: "", related: [], places: vault.offer(others, text, vault.todo) };
   }
 
-  const path = cleanPath(item.path);
-  const ask = (reason: string, suggestion = path ?? ""): FilingItem => ({
+  const place = vault.find(item.path);
+  const ask = (reason: string): FilingItem => ({
     ...item,
     action: "ask",
-    path: suggestion,
+    path: place?.path ?? "",
     related: [],
+    places: vault.offer([item.path, ...others], item.text),
     reason,
   });
-  if (!path) return ask("Where should this go?", "");
-  if (isInside(path, blocked)) return ask("Where should this go?", "");
+  if (!place || item.action === "ask") return ask("Where should this go?");
+  if (place.kind === "folder") {
+    return ask(`Create a new folder called "${place.path.slice(0, place.path.lastIndexOf("/"))}"?`);
+  }
 
-  const existing = byPath.get(path.toLowerCase());
-  if (item.action === "ask") return ask("Where should this go?", existing ?? path);
-  if (existing) return { ...item, action: "append", path: existing, related: [] };
-
-  const slash = path.lastIndexOf("/");
-  const folder = slash < 0 ? "" : path.slice(0, slash);
-  const known = folder === "" ? "" : folders.get(folder.toLowerCase());
-  if (known === undefined) return ask(`Create a new folder called "${folder}"?`);
-
+  const places = vault.offer(others, item.text, place.path);
+  if (place.kind === "note") return { ...item, action: "append", path: place.path, related: [], places };
   const related = item.related
-    .map((r) => byPath.get((cleanPath(r) ?? "").toLowerCase()))
-    .filter((r): r is string => r !== undefined)
+    .map((r) => vault.find(r))
+    .filter((r) => r?.kind === "note")
+    .map((r) => r!.path)
     .slice(0, 2);
-  const title = path.slice(slash + 1);
-  return { ...item, action: "create", path: known ? `${known}/${title}` : title, related };
+  return { ...item, action: "create", path: place.path, related, places };
+}
+
+/** How the model names the to-do list. */
+const TODO = "To Do";
+
+/** Checks suggested places against the notes and folders that really exist. */
+class Places {
+  readonly todo: string;
+  private notes: Map<string, string>;
+  private folders: Map<string, string>;
+
+  constructor(index: VaultIndex, private rules: Rules) {
+    this.todo = cleanPath(rules.todoNote) ?? "To Do.md";
+    this.notes = new Map(index.notes.map((n) => [n.path.toLowerCase(), n.path]));
+    this.folders = new Map(index.folders.map((f) => [f.toLowerCase(), f]));
+  }
+
+  /** The note this path means, with its real capitalisation. Null when it isn't allowed. */
+  find(suggested: string): Place | null {
+    const path = cleanPath(suggested);
+    if (!path || isInside(path, this.rules.hidden)) return null;
+    const existing = this.notes.get(path.toLowerCase());
+    if (existing) return { kind: "note", path: existing };
+    const slash = path.lastIndexOf("/");
+    if (slash < 0) return { kind: "new", path };
+    const folder = this.folders.get(path.slice(0, slash).toLowerCase());
+    return folder ? { kind: "new", path: folder + path.slice(slash) } : { kind: "folder", path };
+  }
+
+  /**
+   * The places worth offering as buttons, without repeats or the one already chosen. Only the first
+   * suggestion may need a new folder, because that is what is being asked about.
+   */
+  offer(suggested: string[], text: string, chosen = ""): Place[] {
+    const places: Place[] = [];
+    for (const [i, name] of suggested.entries()) {
+      const place = this.isTodo(name) ? this.todoPlace(text) : this.find(name);
+      if (!place || (place.kind === "folder" && (chosen || i > 0))) continue;
+      if ([chosen, ...places.map((p) => p.path)].some((p) => p.toLowerCase() === place.path.toLowerCase())) continue;
+      places.push(place);
+    }
+    return places.slice(0, MAX_PLACES);
+  }
+
+  private isTodo(name: string): boolean {
+    return /^to[ -]?do$/i.test(name.trim()) || cleanPath(name)?.toLowerCase() === this.todo.toLowerCase();
+  }
+
+  private todoPlace(text: string): Place | null {
+    return isList(text) || isInside(this.todo, this.rules.hidden) ? null : { kind: "todo", path: this.todo };
+  }
+}
+
+/** More than one line, so it can't be a single to-do. */
+function isList(text: string): boolean {
+  return text.split("\n").filter((l) => l.trim() !== "").length > 1;
 }
 
 /** Normalises a suggested path, or returns null when it can't be made safe. */
@@ -110,7 +173,7 @@ export function cleanPath(path: string): string | null {
  * Guards "keep my exact words": every link must survive untouched, most typed words must still
  * be there, and the result can't be padded with words that were never typed.
  */
-export function isFaithful(capture: string, items: FilingItem[]): boolean {
+export function isFaithful(capture: string, items: { text: string }[]): boolean {
   const output = items.map((i) => i.text).join("\n");
   const before = new Set(urlsIn(capture));
   const after = new Set(urlsIn(output));
@@ -132,7 +195,7 @@ const REMINDER_WORDS =
  * The same guard for speech. Fillers may go, and more may go after a correction, but every word
  * written must be one that was heard.
  */
-export function isFaithfulToSpeech(heard: string, items: FilingItem[]): boolean {
+export function isFaithfulToSpeech(heard: string, items: { text: string; action: ItemAction }[]): boolean {
   const said = words(heard);
   const written = words(items.map((i) => i.text).join("\n"));
   if (said.length === 0) return written.length === 0;
