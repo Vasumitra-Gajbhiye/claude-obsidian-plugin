@@ -9,6 +9,11 @@ Start with `?` and the box searches instead of saving: "? that site with the sha
 3. Clicking a note opens it in Obsidian at the right line.
 4. If the notes don't say, it says so rather than guessing.
 
+## Decided
+
+- Sending whole passages is fine, except from private folders.
+- Ignored folders such as `Archive` are searched too, but ranked lower.
+
 ## Prove first
 
 That search on the Mac finds the right note for about 20 real questions, including ones that use different words from the note. Start with keyword search. Add a small local meaning-based search only if keywords miss too many.
