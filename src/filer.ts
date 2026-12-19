@@ -13,16 +13,25 @@ export interface Question extends Capture {
 
 export interface FilerEvents {
   /** One capture was dealt with: what was filed, and what still needs an answer. */
-  done(entries: LogEntry[], questions: Question[]): void;
+  done(entries: LogEntry[], questions: Question[], capture: Capture): void;
   problem(message: string): void;
 }
 
 /** The parts that only exist on a computer, passed in so this file also loads on a phone. */
 export interface DesktopTools {
-  askModel(message: string, model: string, binary: string): Promise<unknown>;
+  askModel(message: string, voice: boolean, model: string, binary: string): Promise<unknown>;
   addReminder(name: string, due: string): Promise<string>;
   removeReminder(id: string): Promise<void>;
 }
+
+export interface CaptureOptions {
+  notSecret?: boolean;
+  voice?: boolean;
+  /** When it was said or typed, if that wasn't just now. */
+  at?: Date;
+}
+
+const flags = (o: CaptureOptions) => ({ notSecret: o.notSecret ? "yes" : undefined, voice: o.voice ? "yes" : undefined });
 
 const RETRY_MINUTES = [1, 5, 15, 60];
 const LOG_LIMIT = 300;
@@ -45,11 +54,11 @@ export class Filer {
   }
 
   /** Saves what was typed straight away. Filing happens afterwards, so nothing is lost if it fails. */
-  async capture(text: string, device: string, notSecret = false): Promise<TFile> {
-    const now = new Date();
+  async capture(text: string, device: string, options: CaptureOptions = {}): Promise<TFile> {
+    const now = options.at ?? new Date();
     await this.ensureFolder(this.settings.capturesFolder);
     const path = normalizePath(`${this.settings.capturesFolder}/${captureName(now)}`);
-    const capture = { text: text.trim(), captured: localIso(now), device, notSecret: notSecret ? "yes" : undefined };
+    const capture = { text: text.trim(), captured: localIso(now), device, ...flags(options) };
     return this.app.vault.create(path, writeCapture(capture));
   }
 
@@ -138,16 +147,33 @@ export class Filer {
     return moved;
   }
 
-  async index(): Promise<VaultIndex> {
-    const hidden = [
-      ...this.settings.blockedFolders,
-      ...this.settings.ignoredFolders,
-      this.settings.capturesFolder,
-    ];
-    const files = this.app.vault
+  /** Takes back everything one capture led to, so a corrected version can be filed instead. */
+  async undoCapture(entries: LogEntry[], questions: Question[]): Promise<void> {
+    for (const entry of [...entries].reverse()) {
+      const problem = entry.undone ? null : await this.undo(entry);
+      if (problem) this.events.problem(problem);
+    }
+    for (const q of questions) {
+      if (this.app.vault.getFileByPath(q.file.path)) await this.clear(q.file);
+    }
+  }
+
+  private hiddenFolders(): string[] {
+    return [...this.settings.blockedFolders, ...this.settings.ignoredFolders, this.settings.capturesFolder];
+  }
+
+  /** The notes captures can go to, most recent first. Never private or ignored ones. */
+  notes(): TFile[] {
+    const hidden = this.hiddenFolders();
+    return this.app.vault
       .getMarkdownFiles()
       .filter((f) => !isInside(f.path, hidden))
       .sort((a, b) => b.stat.mtime - a.stat.mtime);
+  }
+
+  async index(): Promise<VaultIndex> {
+    const hidden = this.hiddenFolders();
+    const files = this.notes();
     const notes = await Promise.all(
       files.map(async (f) => ({ path: f.path, excerpt: excerpt(await this.readQuietly(f)) })),
     );
@@ -174,13 +200,13 @@ export class Filer {
           status: "private",
           reason: "This looks like a password or key, so it wasn't sent anywhere.",
         });
-        return this.events.done([], [held]);
+        return this.events.done([], [held], capture);
       }
 
       const index = await this.index();
       const message = buildMessage(capture.text, index, this.settings.hints, capturedAt(capture));
-      const raw = await this.tools!.askModel(message, this.settings.model, this.settings.binary);
-      const items = checkItems(raw, capture.text, index, this.settings.blockedFolders);
+      const raw = await this.tools!.askModel(message, !!capture.voice, this.settings.model, this.settings.binary);
+      const items = checkItems(raw, capture.text, index, this.settings.blockedFolders, !!capture.voice);
 
       const entries: LogEntry[] = [];
       const unsure = items.filter((i) => i.action === "ask");
@@ -199,7 +225,7 @@ export class Filer {
       // Questions get their own files before the original is cleared.
       const questions: Question[] = [];
       for (const item of unsure) {
-        const own = await this.capture(item.text, capture.device ?? "");
+        const own = await this.capture(item.text, capture.device ?? "", { voice: !!capture.voice });
         questions.push(
           await this.hold(own, capture, {
             text: item.text,
@@ -211,7 +237,7 @@ export class Filer {
       }
       await this.clear(file);
       this.failures.delete(file.path);
-      this.events.done(entries, questions);
+      this.events.done(entries, questions, capture);
     } catch (e) {
       const count = (failed?.count ?? 0) + 1;
       const minutes = RETRY_MINUTES[Math.min(count, RETRY_MINUTES.length) - 1]!;
