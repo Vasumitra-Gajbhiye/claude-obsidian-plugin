@@ -84,6 +84,7 @@ export class SettingsTab extends PluginSettingTab {
       .setDesc("Leave empty to find it automatically.")
       .addText((t) => t.setValue(s.binary).onChange((v) => ((s.binary = v.trim()), save())));
 
+    this.showPages();
     this.showVoice();
 
     new Setting(containerEl).setName("Recently filed").setHeading();
@@ -101,6 +102,50 @@ export class SettingsTab extends PluginSettingTab {
           }),
         );
     }
+  }
+
+  private showPages(): void {
+    const { containerEl } = this;
+    const s = this.plugin.data.settings;
+    const save = () => this.plugin.saveSettings();
+    const lines = (v: string) => v.split("\n").map((l) => l.trim()).filter(Boolean);
+    new Setting(containerEl).setName("The page you're looking at").setHeading();
+
+    new Setting(containerEl)
+      .setName("Bring the page along")
+      .setDesc("When you open the box over Chrome or Safari, the page's title and link are shown under the text, and filed with it unless you remove them. Private windows are never read. With this off, nothing is read.")
+      .addToggle((t) => t.setValue(s.readPages).onChange((v) => ((s.readPages = v), save())));
+
+    const { remote } = require("../desktop/windows") as typeof import("../desktop/windows");
+    const allowed = remote().systemPreferences.isTrustedAccessibilityClient(false);
+    const access = new Setting(containerEl)
+      .setName("Selected text, and Safari")
+      .setDesc(
+        allowed
+          ? "Allowed. You can take this back in System Settings, Privacy & Security, Accessibility."
+          : "These need the Accessibility permission, which lets Obsidian and all its plugins control this Mac. Links from Chrome work without it.",
+      );
+    if (!allowed) {
+      access.addButton((b) => b.setButtonText("Allow").onClick(() => remote().systemPreferences.isTrustedAccessibilityClient(true)));
+    }
+
+    new Setting(containerEl)
+      .setName("Blocked sites")
+      .setDesc("One per line. Nothing is read from these or their subdomains, so bank.com also covers www.bank.com. Add your own bank here.")
+      .addTextArea((t) => {
+        t.inputEl.rows = 6;
+        t.setValue(s.blockedSites.join("\n")).onChange((v) => ((s.blockedSites = lines(v)), save()));
+      });
+
+    new Setting(containerEl)
+      .setName("Blocked apps")
+      .setDesc("One per line. Only Chrome and Safari are ever read, so add one of them here to leave it out.")
+      .addTextArea((t) => t.setValue(s.blockedApps.join("\n")).onChange((v) => ((s.blockedApps = lines(v)), save())));
+
+    new Setting(containerEl)
+      .setName("Look up titles of pasted links")
+      .setDesc("When you paste a link on its own, this Mac asks that site for the page's title. No cookies are sent.")
+      .addToggle((t) => t.setValue(s.fetchTitles).onChange((v) => ((s.fetchTitles = v), save())));
   }
 
   private showVoice(): void {
