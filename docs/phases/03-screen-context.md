@@ -9,9 +9,15 @@ Open the box on a web page, type "for my website", and the link comes along.
 3. Remove a chip with a click or Backspace in an empty box. Enter files what is left.
 4. An empty box with a link chip can be filed too. The page title gives the model enough to choose a note.
 
+## Decided
+
+- Chrome first, as it gets about 90% of the use. Then Safari. Other browsers can wait.
+- The link is attached every time and is easy to remove.
+- Never read private windows, banking sites or password managers.
+
 ## Prove first
 
-Reading the current tab from Chrome, Safari and Brave with AppleScript, fast enough that the box still opens instantly. The box opens first and the chip arrives after.
+Reading the current tab from Chrome and Safari with AppleScript, fast enough that the box still opens instantly. The box opens first and the chip arrives after.
 
 Selected text needs either the Accessibility permission or a simulated copy. Try Accessibility first. If it is unreliable, offer recently copied text instead.
 
@@ -34,7 +40,7 @@ Reading whole pages, screenshots, browser history.
 
 ## Done when
 
-- [ ] Works in Chrome, Safari and Brave
+- [ ] Works in Chrome and Safari
 - [ ] The box opens as fast as before
 - [ ] Nothing is attached in private windows or blocked apps
 - [ ] Refusing the permission leaves everything else working

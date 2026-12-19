@@ -1,5 +1,7 @@
 # Phase 11: Local model
 
+**Shelved.** Working offline, extra privacy and lower usage don't matter enough to build it. Kept in case that changes.
+
 File without the internet, or without any text leaving the Mac.
 
 ## What happens

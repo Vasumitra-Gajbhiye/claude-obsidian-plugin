@@ -9,10 +9,18 @@ Tap the hotkey to type, as now. Hold it to talk, and let go to file what was sai
 3. The corner message shows what was heard and where it went, with Undo, Move and Edit.
 4. Esc while talking cancels.
 
+## Decided
+
+- English only, so English-only models are fine.
+- File as soon as the key is let go, with Undo. No review step.
+- Keep the exact words. Remove only filler words and spoken corrections.
+- A model download of 1 to 2 GB is fine.
+- About 15 short recordings will be made to compare models.
+
 ## Prove first
 
 - **Release of the key.** Electron doesn't report it. The box takes keyboard focus when it opens, so its page may see the key come up. If not, use a small Swift helper, or press once to start and again to stop.
-- **Speech model.** Compare Whisper large-v3-turbo, Parakeet and Apple's built-in engine on about 15 real recordings. Judge mistakes, names, speed after letting go, and memory. Pick one.
+- **Speech model.** Compare Parakeet, Whisper large-v3-turbo and Apple's built-in engine on about 15 real recordings. Judge mistakes, names, speed after letting go, and memory. Pick one.
 
 ## Build
 

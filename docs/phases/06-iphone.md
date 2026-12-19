@@ -5,9 +5,16 @@ Share a post, page or photo straight into your notes, without opening Obsidian.
 ## What happens
 
 1. A "Save to notes" button in the share menu takes links, text, photos and files, with an optional comment.
-2. The Action Button or a Home Screen button starts a voice note.
+2. Double-tapping the back of the phone, or a Home Screen button, starts a voice note.
 3. Everything waits in `Captures` and is filed when the Mac is next awake.
 4. Questions from filing can be answered on the phone.
+
+## Decided
+
+- The phone is an iPhone 13, which has no Action Button. Use Back Tap and a Home Screen button.
+- X matters most, then Safari and Photos.
+- The Mac is usually awake in the day, so waiting for it is fine.
+- iCloud needs free space, or captures won't reach the Mac.
 
 ## Prove first
 
@@ -30,7 +37,7 @@ Filing without the Mac, Android, a separate app.
 
 ## Done when
 
-- [ ] Sharing from Safari, X, Instagram and Photos works on a real iPhone
+- [ ] Sharing from X, Safari and Photos works on a real iPhone
 - [ ] A voice note arrives as text in the right note
 - [ ] Ten captures made offline all arrive once, in order
 - [ ] A question can be answered from the phone

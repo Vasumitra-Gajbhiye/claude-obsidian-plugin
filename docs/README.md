@@ -13,11 +13,14 @@ Phase 1 (typing, filing, undo, Reminders, phone capture) is done. Each later pha
 | [8. Inspiration board](phases/08-inspiration-board.md) | Saved design links as a wall of screenshots | 5 |
 | [9. What's next and good-things jar](phases/09-whats-next.md) | One thing to do now, and saved good moments | 5 |
 | [10. Ideas to GitHub](phases/10-github-issues.md) | Turns a captured idea into an issue | |
-| [11. Local model](phases/11-local-model.md) | Filing without the internet | |
+
+Phase 11, a [local model](phases/11-local-model.md), is shelved.
 
 Phases change the same files, so finish and merge one before starting the next.
 
 ## Before starting a phase
+
+Start a new chat in this repo and paste the phase's prompt from [prompts](prompts). Prompts are written one at a time, just before each phase, so they match the code as it is then.
 
 1. Read [how it works](how-it-works.md), [testing](testing.md) and the phase's plan.
 2. Do the "prove first" step before anything else. If it fails, use the fallback in the plan.

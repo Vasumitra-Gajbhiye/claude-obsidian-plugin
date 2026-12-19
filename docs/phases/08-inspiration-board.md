@@ -9,6 +9,11 @@ Saved design links as a wall of pictures instead of a list of addresses.
 3. Click to open the site, or jump to the note it came from.
 4. New links appear by themselves. Dead links are marked, and the old screenshot stays.
 
+## Decided
+
+- Design links only.
+- Start with one tag, for personal website inspiration. Suggest others from what is saved.
+
 ## Prove first
 
 Getting good pictures of about 20 real saved links, including posts on X and heavily animated sites. Use a hidden window to take the screenshot, then the page's own preview image, then a plain card. Posts that need a login will often fall back to the plain card.
