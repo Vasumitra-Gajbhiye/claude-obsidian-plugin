@@ -7,6 +7,15 @@
 5. The suggestion is checked in code. Anything that breaks a rule becomes a question.
 6. The text is added, the change is logged for Undo and Move, and the capture file goes to the bin.
 
+## When the hotkey is held
+
+1. The press opens the box and starts recording at once, so the first word isn't lost. If the speech model isn't loaded, it starts loading.
+2. After 350 ms the box turns into the listening bar. Letting go sooner is a tap, and the sound is thrown away.
+3. Letting go stops the microphone. The recording is written next to Obsidian's own settings, outside the vault.
+4. The speech program turns it into text. Unusual words from note titles help it with names.
+5. The text is saved in `Captures`, marked as spoken, and only then is the recording deleted.
+6. Filing carries on as above, with extra rules for fillers and corrections.
+
 ## Where things are
 
 | File | Job |
@@ -18,7 +27,13 @@
 | `src/core/prompt.ts` | What the model is told and the shape of its answer |
 | `src/core/check.ts` | Decides whether a suggestion is safe to act on |
 | `src/core/write.ts` | Where and how text is added to a note |
+| `src/core/voice.ts` | Fillers, corrections, name hints and the WAV format |
 | `src/desktop/` | Mac only: windows, hotkey, model, Reminders |
+| `src/desktop/voice.ts` | Tap or hold, and what happens to a recording |
+| `src/desktop/recorder.ts` | The microphone |
+| `src/desktop/speech.ts` | Starts, restarts and stops the speech program |
+| `src/desktop/speech-model.ts` | Downloads, checks and deletes the speech model |
+| `speech/` | The speech program, in Swift |
 | `src/ui/` | Screens inside Obsidian, including phone capture |
 
 ## Rules every phase keeps
@@ -26,6 +41,7 @@
 - **Nothing is lost.** Save first, process after. A failure keeps the capture and tries again.
 - **Private folders are never read or sent,** including their file names.
 - **Possible secrets are held back** before anything is sent.
+- **Recordings never leave the Mac or enter the vault,** because the vault syncs.
 - **The model only suggests.** It has no tools or file access, and everything it is shown is treated as data, not instructions.
 - **Existing text is never rewritten or deleted.** Every change can be undone.
 - **Phones never load desktop code.** Node and Electron are only reached through `src/desktop/`, with `require` inside functions.
@@ -36,5 +52,8 @@
 
 - The floating windows are Electron panels, so the app in front stays in front. Their pages have no Node access; they hand actions back through `nextAction()`.
 - Obsidian's own app permits microphone access and controlling other apps, so macOS can show those permission prompts for the plugin.
-- Electron's global shortcuts report a key press but not a release.
+- Electron's global shortcuts report a key press but not a release. The box has the keyboard while it is open, so its page sees Option come up. It never sees the letter or Space come up.
+- As a backup, the speech program is asked every 400 ms whether a modifier key is still down, so the microphone can't be left on.
+- The browser's timers run up to a second late while another app covers Obsidian. Voice uses Node's timers instead.
+- The speech model takes 10 to 20 seconds to load the first time ever, while macOS prepares it, and well under a second after that.
 - The model takes about 3 to 5 seconds per capture.
