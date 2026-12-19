@@ -55,7 +55,8 @@ export default class QuickCapturePlugin extends Plugin {
     this.register(() => this.closeWindows());
 
     this.app.workspace.onLayoutReady(() => {
-      void this.box?.prepare();
+      // It fails only if the plugin is turned off while the window is still loading.
+      this.box?.prepare().catch(() => {});
       const check = (f: TAbstractFile) => {
         if (isInside(f.path, [this.data.settings.capturesFolder])) this.check();
       };
