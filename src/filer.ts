@@ -4,7 +4,7 @@ import { checkItems, cleanPath } from "./core/check";
 import { isInside, looksSecret } from "./core/privacy";
 import { buildMessage, localDate, localIso } from "./core/prompt";
 import type { FilingItem, VaultIndex } from "./core/types";
-import { appendix, newNote, removeAdded, todoLine } from "./core/write";
+import { addTo, appendix, newNote, removeAdded, todoLine } from "./core/write";
 import type { LogEntry, PluginData, Settings } from "./settings";
 
 export interface Question extends Capture {
@@ -249,7 +249,11 @@ export class Filer {
     const file = this.app.vault.getFileByPath(path);
     let added = "";
     if (file) {
-      await this.app.vault.process(file, (note) => note + (added = appendix(note, text, date)));
+      await this.app.vault.process(file, (note) => {
+        const result = addTo(note, text, date);
+        added = result.added;
+        return result.note;
+      });
     } else {
       await this.ensureFolder(path.split("/").slice(0, -1).join("/"));
       await this.app.vault.create(path, (added = appendix("", text, date)));
