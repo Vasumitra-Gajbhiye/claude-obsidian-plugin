@@ -49,7 +49,7 @@ export async function clearToast(o: TestObsidian): Promise<void> {
 
 export async function toastText(o: TestObsidian, ms = 10_000): Promise<string> {
   const toast = await o.toast();
-  return until("the corner message", () => toast.run(() => document.getElementById("rows")!.innerText.trim()), ms);
+  return until("the corner message", () => toast.run(() => document.getElementById("rows")?.innerText.trim()), ms);
 }
 
 export async function clickToast(o: TestObsidian, label: string): Promise<void> {
