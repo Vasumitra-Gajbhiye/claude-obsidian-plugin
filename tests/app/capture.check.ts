@@ -29,7 +29,7 @@ describe("capture", () => {
     );
     const message = await capture(o(), "call the plumber on 31 January, and build a kite");
     expect(message).toContain("Added to To Do");
-    expect(message).toContain("Created Kite");
+    expect(message).toContain("New note Kite in Projects");
     expect(o().read("To Do.md")).toContain("- [ ] call the plumber (due 2030-01-31)");
     expect(o().read("Projects/Kite.md")).toContain("Related: [[Projects/Bird feeder]]");
   });
