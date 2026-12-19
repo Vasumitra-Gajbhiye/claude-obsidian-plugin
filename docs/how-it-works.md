@@ -31,7 +31,7 @@
 ## When the box opens over a web page
 
 1. The box opens first. Only then does a small script start, outside Obsidian, so it can't slow the box down.
-2. The script finds the app in front. If it is Chrome or Safari, it reads the front window's title and link, unless the window is private or can't be told from a private one.
+2. The script finds the app in front. If it is Chrome or Safari, it reads the front window's title and link, unless the window is private or can't be told from a private one. In Chrome that includes a private window of the same size in the same place.
 3. With the Accessibility permission, it asks the browser what is selected. It skips passwords and one-line text boxes. Then it looks at the window again, and gives nothing if that changed.
 4. The plugin checks the answer: web links only, no blocked sites, nothing that looks like a secret.
 5. What is left is shown as chips, if the same box is still open and nobody is talking.

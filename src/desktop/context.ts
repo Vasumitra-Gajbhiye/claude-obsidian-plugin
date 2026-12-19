@@ -69,8 +69,14 @@ function chrome(pid, app) {
     // Whether a window is private is fixed when it is made, so holding on to one window is enough.
     const id = windows.objectAtIndex(0).valueForKey("id"), window = windows.objectWithID(id);
     if (ObjC.unwrap(window.valueForKey("mode")) !== "normal") return null;
-    const b = window.valueForKey("bounds").rectValue;
-    if ([b.origin.x, b.size.width, b.size.height].map(Math.round).join() !== onScreen(pid)) return null;
+    const place = (w) => {
+      const b = w.valueForKey("bounds").rectValue;
+      return [b.origin.x, b.size.width, b.size.height].map(Math.round).join();
+    };
+    const here = place(window);
+    if (here !== onScreen(pid)) return null;
+    // A private window in the same place can't be told from this one on the screen, so it might be the one in front.
+    if (list(windows).some((w) => ObjC.unwrap(w.valueForKey("mode")) !== "normal" && place(w) === here)) return null;
     const tab = window.valueForKey("activeTab");
     return { id: String(ObjC.unwrap(id)), link: words(tab.valueForKey("URL")), title: words(tab.valueForKey("title")) };
   };
