@@ -1,4 +1,4 @@
-import { BOX_HTML, TOAST_HTML, type ToastData } from "./pages";
+import { BOX_HTML, TOAST_HTML, type ToastData, type ToastRow } from "./pages";
 
 /** The few Electron features used here, reached through Obsidian's own window. */
 interface Win {
@@ -20,6 +20,10 @@ interface Remote {
   screen: {
     getCursorScreenPoint(): { x: number; y: number };
     getDisplayNearestPoint(p: object): { workArea: { x: number; y: number; width: number; height: number } };
+  };
+  systemPreferences: {
+    getMediaAccessStatus(type: string): string;
+    askForMediaAccess(type: string): Promise<boolean>;
   };
 }
 
@@ -137,11 +141,12 @@ const TOAST_WIDTH = 400;
 /** The box you type into, shown over whatever app is in front. */
 export class CaptureBox {
   private window: FloatingWindow;
+  private opening: Promise<void> = Promise.resolve();
 
   constructor(onAction: (a: PageAction) => void) {
     this.window = new FloatingWindow(BOX_HTML, true, (a) => {
       if (a.type === "close") this.window.hide();
-      else onAction(a);
+      onAction(a);
     });
   }
 
@@ -152,6 +157,42 @@ export class CaptureBox {
 
   async toggle(): Promise<void> {
     if (this.window.isVisible()) return this.window.hide();
+    this.opening = this.open();
+    await this.opening;
+  }
+
+  isVisible(): boolean {
+    return this.window.isVisible();
+  }
+
+  hide(): void {
+    this.window.hide();
+    // Ready for typing, so the bar doesn't flash up the next time it opens.
+    this.window.call("typing", null).catch(() => {});
+  }
+
+  /** Opens with this text in it. What was being typed comes back once it is dealt with. */
+  async put(text: string, editing: boolean): Promise<void> {
+    await this.window.call("put", { text, editing });
+    await this.open();
+  }
+
+  /** Turns the open box into a small bar with a level meter. */
+  async listen(): Promise<void> {
+    await this.opening;
+    await this.window.call("listen", null);
+  }
+
+  async notice(text: string): Promise<void> {
+    await this.window.call("notice", text);
+  }
+
+  /** From 0 to 1. */
+  level(level: number): void {
+    this.window.call("level", level).catch(() => {});
+  }
+
+  private async open(): Promise<void> {
     const win = await this.window.ready();
     const area = workArea();
     win.setBounds({
@@ -194,7 +235,8 @@ export class Toast {
 
   async show(data: ToastData): Promise<void> {
     const win = await this.window.ready();
-    const height = 60 + data.rows.length * 66;
+    const lines = (r: ToastRow) => (r.tall ? Math.min(4, Math.ceil(r.detail.length / 38)) : 1);
+    const height = 60 + data.rows.reduce((sum, r) => sum + 48 + lines(r) * 19, 0);
     const area = workArea();
     win.setBounds({ x: area.x + area.width - TOAST_WIDTH - 8, y: area.y + 8, width: TOAST_WIDTH, height });
     await this.window.call("show", data);

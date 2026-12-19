@@ -43,4 +43,31 @@ describe("looksSecret", () => {
     "read chapters 2024 2025 2026",
     "done is better than perfect",
   ])("lets through %j", (t) => expect(looksSecret(t)).toBe(false));
+
+  // Spoken ones, as a speech model writes them.
+  it.each([
+    "my wifi password is tiger one two three",
+    "My wifi password is Tiger 1 2 3.",
+    "the password for the hostel wifi is tiger lily",
+    "so um the password of my laptop is blue mango",
+    "the OTP is five five one two",
+    "my ATM pin is four eight two one",
+    "OTP for the bank is 5 5 1 2",
+    "pin number double four two one",
+    "passcode one two three four",
+    "password tiger one two three",
+    "card number four one one one one one one one one one one one one one one one",
+  ])("holds back spoken %j", (t) => expect(looksSecret(t)).toBe(true));
+
+  it.each([
+    "remind me to change my wifi password tomorrow",
+    "the password for the college portal is too weak so change it",
+    "the password for the router is written on the back",
+    "I keep forgetting my password, set up a password manager",
+    "ask dad for the wifi password at five",
+    "app idea, show a one time code on the lock screen",
+    "pin one poster near the gate and two in the hall",
+    "read chapters one two three and four",
+    "enter the pin code for Zanzibarra on the form",
+  ])("lets through spoken %j", (t) => expect(looksSecret(t)).toBe(false));
 });

@@ -10,6 +10,11 @@ export interface Settings {
   capturesFolder: string;
   addDates: boolean;
   useReminders: boolean;
+  voice: boolean;
+  /** Which microphone to use, or "" for the one the Mac is using. */
+  microphone: string;
+  /** How long the speech model stays in memory after it was last used. */
+  idleMinutes: number;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -23,6 +28,9 @@ export const DEFAULT_SETTINGS: Settings = {
   capturesFolder: "Captures",
   addDates: true,
   useReminders: true,
+  voice: true,
+  microphone: "",
+  idleMinutes: 10,
 };
 
 /** One change made to the vault, kept so it can be undone or moved. */

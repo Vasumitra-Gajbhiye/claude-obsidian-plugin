@@ -11,7 +11,7 @@ npm run build
 
 ```bash
 npm run test:app        # fast, with a stand-in for the model
-npm run test:app:real   # a few checks with the real model
+npm run test:app:real   # a few checks with the real models, including speech
 ```
 
 Both build the plugin, start a second Obsidian with its own profile and a made-up vault in a temporary folder, run the checks, then stop that copy by its process id and delete the folder. The test windows are see-through and stay in the background, so you can keep working. Set `SHOW_WINDOWS=1` to watch them. An interrupted run cleans up after itself. Add `-- -t "undo"` to run only the checks whose names match.
@@ -23,6 +23,7 @@ Both build the plugin, start a second Obsidian with its own profile and a made-u
 | `fake-model.ts` | Stands in for the model: gives prepared answers and records what was sent |
 | `made-up-vault.ts` | The notes every check starts from |
 | `actions.ts` | What a person does: type, undo, pick a note |
+| `voice-tools.ts` | A made-up microphone, a stand-in for the speech program, and holding the hotkey |
 | `*.check.ts` | The checks |
 
 Good to know:
@@ -32,6 +33,9 @@ Good to know:
 - The fake model fails unless an answer was prepared, so a check can't pass by accident.
 - The hotkey is checked as registered, but the box is opened through the command. Real key presses need a person.
 
+- Voice checks play a computer-made voice as the microphone. They never use the real one.
+- The real speech check needs `npm run build:speech` and the model downloaded in Obsidian, or its folder in `SPEECH_MODELS`.
+
 ## Check every time
 
 `test:app` covers all of these:
@@ -39,4 +43,6 @@ Good to know:
 - Private folders: add a note with an obvious marker word to one, and confirm the word and the note's name are never sent.
 - Undo puts the note back exactly as it was.
 - A model failure keeps the capture, and the retry files it once.
+- Esc, silence and a quick tap leave no recording or capture behind, and the microphone is off whenever the bar is closed.
+- If the speech program crashes, the recording is kept and files once when tried again. None is left running afterwards.
 - The bundle loads with only the `obsidian` module available, as on a phone.

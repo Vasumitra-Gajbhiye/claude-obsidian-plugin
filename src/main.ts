@@ -2,6 +2,7 @@ import { Notice, Platform, Plugin, TAbstractFile } from "obsidian";
 import { isInside, looksSecret } from "./core/privacy";
 import type { ToastRow } from "./desktop/pages";
 import type { PageAction } from "./desktop/windows";
+import { hintWords } from "./core/voice";
 import { Filer, type DesktopTools, type Question } from "./filer";
 import { DEFAULT_SETTINGS, type LogEntry, type PluginData } from "./settings";
 import { CaptureModal } from "./ui/capture-modal";
@@ -19,6 +20,12 @@ export default class QuickCapturePlugin extends Plugin {
   private windows: typeof import("./desktop/windows") | null = null;
   private box: import("./desktop/windows").CaptureBox | null = null;
   private toast: import("./desktop/windows").Toast | null = null;
+  voice: import("./desktop/voice").Voice | null = null;
+  private hints: string[] | null = null;
+  /** The last spoken capture and what came of it, for the Edit button. */
+  private heard: { text: string; entries: LogEntry[]; questions: Question[] } | null = null;
+  /** Set while a correction is being typed. */
+  private editing: QuickCapturePlugin["heard"] = null;
   private status: HTMLElement | null = null;
   /** What the buttons on the current message refer to. */
   private entries = new Map<string, LogEntry>();
@@ -29,7 +36,7 @@ export default class QuickCapturePlugin extends Plugin {
     this.data = { settings: { ...DEFAULT_SETTINGS, ...saved?.settings }, log: saved?.log ?? [] };
 
     this.filer = new Filer(this.app, this.data, () => this.saveSettings(), {
-      done: (entries, questions) => this.showResult(entries, questions),
+      done: (entries, questions, capture) => this.showResult(entries, questions, capture.voice ? capture.text : ""),
       problem: (message) => this.showProblem(message),
     }, this.isDesktop ? desktopTools() : null);
 
@@ -46,8 +53,17 @@ export default class QuickCapturePlugin extends Plugin {
     this.windows = require("./desktop/windows") as typeof import("./desktop/windows");
     this.box = new this.windows.CaptureBox((a) => void this.onBox(a));
     this.toast = new this.windows.Toast((a) => void this.onToast(a));
+    const { Voice } = require("./desktop/voice") as typeof import("./desktop/voice");
+    this.voice = new Voice(this.box, {
+      heard: (text, at) => this.onHeard(text, at),
+      problem: (message, canRetry) => this.showProblem(message, canRetry),
+    }, {
+      microphone: () => this.data.settings.microphone,
+      idleMinutes: () => this.data.settings.idleMinutes,
+      hints: () => this.spellingHints(),
+    });
     const { hotkey } = this.data.settings;
-    if (!this.windows.registerHotkey(hotkey, () => void this.box?.toggle())) {
+    if (!this.windows.registerHotkey(hotkey, () => this.onHotkey())) {
       new Notice(`${hotkey} is already in use. Choose another hotkey in Quick Capture Filing settings.`);
     }
     // Reloading the window skips onunload, which would leave the hotkey pointing at nothing.
@@ -64,6 +80,8 @@ export default class QuickCapturePlugin extends Plugin {
       this.registerEvent(this.app.vault.on("modify", check));
       this.registerInterval(window.setInterval(() => this.check(), CHECK_EVERY_MS));
       this.check();
+      // Anything left from last time, such as after a crash.
+      if (this.data.settings.voice) void this.voice?.retry();
     });
   }
 
@@ -75,7 +93,7 @@ export default class QuickCapturePlugin extends Plugin {
   async changeHotkey(key: string): Promise<boolean> {
     const old = this.data.settings.hotkey;
     if (key === old) return true;
-    if (!this.windows?.registerHotkey(key, () => void this.box?.toggle())) return false;
+    if (!this.windows?.registerHotkey(key, () => this.onHotkey())) return false;
     this.windows.unregisterHotkey(old);
     this.data.settings.hotkey = key;
     await this.saveSettings();
@@ -93,6 +111,38 @@ export default class QuickCapturePlugin extends Plugin {
       new Notice(`Moved to ${noteName(moved.path)}.`);
       after?.();
     });
+  }
+
+  /** A tap opens the box. Holding on turns it into the listening bar. */
+  private onHotkey(): void {
+    // Pressed again without letting go of Option. The bar must stay while the microphone is on.
+    if (this.voice?.isListening()) return;
+    const opening = !this.box?.isVisible();
+    if (!opening) this.voice?.cancel();
+    void this.box?.toggle();
+    // Letting go is noticed by Option, Command, Control or Shift coming up.
+    const canHold = /alt|option|command|cmd|control|ctrl|shift|super|meta/i.test(this.data.settings.hotkey);
+    if (opening && canHold && this.data.settings.voice) this.voice?.press();
+  }
+
+  /** Saves what was said. A possible secret goes back to the box instead, unsaved and unsent. */
+  private async onHeard(text: string, at: Date): Promise<void> {
+    if (looksSecret(text)) {
+      await this.box?.put(text, false);
+      await this.box?.warn("This looks like a password or key, so it hasn't been saved or sent.", true);
+      return;
+    }
+    await this.filer.capture(text, "mac", { voice: true, at });
+  }
+
+  /** Worked out once, since reading the dictionary takes a moment. */
+  private spellingHints(): string[] {
+    if (!this.hints) {
+      const { dictionary } = require("./desktop/voice") as typeof import("./desktop/voice");
+      const words = dictionary();
+      this.hints = words.size === 0 ? [] : hintWords(this.filer.notes().map((f) => f.basename), words);
+    }
+    return this.hints;
   }
 
   private openCapture(): void {
@@ -120,8 +170,15 @@ export default class QuickCapturePlugin extends Plugin {
 
   private async onBox(action: PageAction): Promise<void> {
     const text = action.text ?? "";
+    if (action.type === "release") return this.voice?.release();
+    if (action.type === "close") {
+      this.editing = null;
+      return this.voice?.cancel();
+    }
     if (action.type === "pick") {
+      const replaced = this.editing;
       this.pickNote(async (path) => {
+        if (replaced) await this.filer.undoCapture(replaced.entries, replaced.questions);
         const entry = await this.filer.fileDirectly(text, path);
         await this.box?.done();
         this.showResult([entry], []);
@@ -134,7 +191,10 @@ export default class QuickCapturePlugin extends Plugin {
       return;
     }
     try {
-      await this.filer.capture(text, "mac", action.force);
+      const replaced = this.editing;
+      if (replaced) await this.filer.undoCapture(replaced.entries, replaced.questions);
+      this.editing = null;
+      await this.filer.capture(text, "mac", { notSecret: action.force, voice: !!replaced });
       await this.box?.done();
     } catch (e) {
       console.error("Quick Capture Filing:", e);
@@ -147,6 +207,12 @@ export default class QuickCapturePlugin extends Plugin {
     const entry = this.entries.get(id);
     const question = this.asked.get(id);
     this.toast?.hide();
+    if (action.type === "edit" && this.heard) {
+      this.editing = this.heard;
+      await this.box?.put(this.heard.text, true);
+      return;
+    }
+    if (action.type === "retry") return this.voice?.retry();
     if (entry && action.type === "undo") {
       const problem = await this.filer.undo(entry);
       this.showProblem(problem ?? `Removed from ${noteName(entry.path)}`);
@@ -171,10 +237,15 @@ export default class QuickCapturePlugin extends Plugin {
     }).open();
   }
 
-  private showResult(entries: LogEntry[], questions: Question[]): void {
+  private showResult(entries: LogEntry[], questions: Question[], heard = ""): void {
     this.entries = new Map(entries.map((e) => [e.id, e]));
     this.asked = new Map(questions.map((q) => [q.file.path, q]));
     const rows = [...questions.map((q) => this.questionRow(q)), ...entries.map(filedRow)].slice(0, 5);
+    if (heard) {
+      this.heard = { text: heard, entries, questions };
+      const edit = { label: "Edit", type: "edit", id: "" };
+      rows.unshift({ title: "Heard", detail: looksSecret(heard) ? "Hidden" : heard, buttons: [edit], tall: true });
+    }
     if (rows.length > 0) void this.toast?.show({ sticky: questions.length > 0, rows });
   }
 
@@ -191,15 +262,17 @@ export default class QuickCapturePlugin extends Plugin {
     };
   }
 
-  private showProblem(message: string): void {
-    void this.toast?.show({ sticky: false, rows: [{ title: message, detail: "", buttons: [] }] });
+  private showProblem(message: string, canRetry = false): void {
+    const buttons = canRetry ? [{ label: "Try again", type: "retry", id: "" }] : [];
+    void this.toast?.show({ sticky: canRetry, rows: [{ title: message, detail: "", buttons }] });
   }
 
   private closeWindows(): void {
     this.windows?.unregisterHotkey(this.data.settings.hotkey);
+    this.voice?.destroy();
     this.box?.destroy();
     this.toast?.destroy();
-    this.box = this.toast = null;
+    this.box = this.toast = this.voice = null;
   }
 }
 

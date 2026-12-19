@@ -83,6 +83,8 @@ export class SettingsTab extends PluginSettingTab {
       .setDesc("Leave empty to find it automatically.")
       .addText((t) => t.setValue(s.binary).onChange((v) => ((s.binary = v.trim()), save())));
 
+    this.showVoice();
+
     new Setting(containerEl).setName("Recently filed").setHeading();
     const recent = this.plugin.data.log.filter((e) => !e.undone).slice(-15).reverse();
     if (recent.length === 0) containerEl.createEl("p", { text: "Nothing yet." });
@@ -99,4 +101,102 @@ export class SettingsTab extends PluginSettingTab {
         );
     }
   }
+
+  private showVoice(): void {
+    const { containerEl } = this;
+    const s = this.plugin.data.settings;
+    const save = () => this.plugin.saveSettings();
+    const model = require("../desktop/speech-model") as typeof import("../desktop/speech-model");
+    new Setting(containerEl).setName("Voice").setHeading();
+
+    new Setting(containerEl)
+      .setName("Hold the hotkey to talk")
+      .setDesc("Let go to file what you said. Speech is turned into text on this Mac, and recordings never leave it. The hotkey must include Option, Command, Control or Shift.")
+      .addToggle((t) =>
+        t.setValue(s.voice).onChange((v) => {
+          s.voice = v;
+          if (!v) this.plugin.voice?.destroy();
+          return save();
+        }),
+      );
+
+    const speech = new Setting(containerEl).setName("Speech model");
+    if (!model.hasHelper()) {
+      speech.setDesc("The speech program isn't installed. The README says how to build it.");
+    } else if (this.downloading) {
+      speech.setDesc("Starting the download");
+      this.downloadStatus = speech;
+      speech.addButton((b) => b.setButtonText("Stop").onClick(() => this.downloading?.abort()));
+    } else if (model.hasModel()) {
+      speech.setDesc(`Parakeet Unified by NVIDIA, CC BY 4.0. Uses ${megabytes(model.MODEL_SIZE)} of disk space.`);
+      speech.addButton((b) =>
+        b.setButtonText("Delete").onClick(() => {
+          this.plugin.voice?.destroy();
+          model.deleteModel();
+          this.display();
+        }),
+      );
+    } else {
+      speech.setDesc(
+        `Voice needs a one-time download of ${megabytes(model.MODEL_SIZE)} from huggingface.co: Parakeet Unified by NVIDIA, CC BY 4.0.`,
+      );
+      speech.addButton((b) => b.setButtonText("Download").setCta().onClick(() => void this.download()));
+    }
+
+    const kept = this.plugin.voice?.kept().length ?? 0;
+    if (kept > 0) {
+      new Setting(containerEl)
+        .setName(`${kept} ${kept === 1 ? "recording" : "recordings"} waiting`)
+        .setDesc("These couldn't be turned into text.")
+        .addButton((b) =>
+          b.setButtonText("Try again").onClick(async () => {
+            await this.plugin.voice?.retry();
+            this.display();
+          }),
+        );
+    }
+
+    new Setting(containerEl)
+      .setName("Microphone")
+      .setDesc("Names appear once Obsidian has been allowed to use the microphone.")
+      .addDropdown(async (d) => {
+        d.addOption("", "Same as the Mac").setValue(s.microphone);
+        const devices = await navigator.mediaDevices.enumerateDevices();
+        for (const m of devices.filter((m) => m.kind === "audioinput" && m.label && m.deviceId !== "default")) {
+          d.addOption(m.deviceId, m.label);
+        }
+        d.setValue(s.microphone).onChange((v) => ((s.microphone = v), save()));
+      });
+
+    new Setting(containerEl)
+      .setName("Minutes before unloading")
+      .setDesc("The speech model leaves memory after this long without use, and loads again when you next hold the hotkey.")
+      .addText((t) =>
+        t.setValue(String(s.idleMinutes)).onChange((v) => {
+          const minutes = Number(v);
+          if (minutes >= 1) s.idleMinutes = minutes;
+          return save();
+        }),
+      );
+  }
+
+  private downloading: AbortController | null = null;
+  private downloadStatus: Setting | null = null;
+
+  private async download(): Promise<void> {
+    const { downloadModel } = require("../desktop/speech-model") as typeof import("../desktop/speech-model");
+    const stop = (this.downloading = new AbortController());
+    this.display();
+    try {
+      await downloadModel((done) => this.downloadStatus?.setDesc(`Downloading, ${Math.floor(done * 100)}%`), stop.signal);
+      new Notice("Voice is ready. Hold the hotkey and talk.");
+    } catch (e) {
+      console.error("Quick Capture Filing:", e);
+      if (!stop.signal.aborted) new Notice("The speech model couldn't be downloaded. Check your connection and try again.");
+    }
+    this.downloading = null;
+    this.display();
+  }
 }
+
+const megabytes = (bytes: number) => `${Math.round(bytes / 1e6)} MB`;

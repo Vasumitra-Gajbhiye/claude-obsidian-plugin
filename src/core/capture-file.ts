@@ -9,9 +9,11 @@ export interface Capture {
   reason?: string;
   /** Set when the person said that something that looks like a secret isn't one. */
   notSecret?: string;
+  /** Set when the text was spoken, so filler words may be dropped. */
+  voice?: string;
 }
 
-const FIELDS = ["captured", "device", "status", "suggested", "reason", "notSecret"] as const;
+const FIELDS = ["captured", "device", "status", "suggested", "reason", "notSecret", "voice"] as const;
 
 export function writeCapture(c: Capture): string {
   const head = FIELDS.filter((f) => c[f]).map((f) => `${f}: ${JSON.stringify(c[f])}`);

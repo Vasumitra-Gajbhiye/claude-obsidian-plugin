@@ -1,6 +1,7 @@
 import { isBareLink, urlsIn } from "./links";
 import { isInside } from "./privacy";
 import type { FilingItem, ItemAction, VaultIndex } from "./types";
+import { CORRECTION, isFiller } from "./voice";
 
 const ACTIONS: ItemAction[] = ["append", "create", "todo", "ask"];
 const DUE = /^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2})?$/;
@@ -14,6 +15,7 @@ export function checkItems(
   capture: string,
   index: VaultIndex,
   blocked: string[],
+  voice = false,
 ): FilingItem[] {
   const ask = (reason: string, path = ""): FilingItem[] => [
     { action: "ask", path, text: capture.trim(), due: "", related: [], reason },
@@ -23,7 +25,9 @@ export function checkItems(
   if (!Array.isArray(list)) return ask("No usable answer came back.");
   const items = list.map(parseItem).filter((i): i is FilingItem => i !== null);
   if (items.length === 0 || items.length !== list.length) return ask("No usable answer came back.");
-  if (!isFaithful(capture, items)) return ask("The suggested text didn't match what you typed.");
+  if (!(voice ? isFaithfulToSpeech : isFaithful)(capture, items)) {
+    return ask(`The suggested text didn't match what you ${voice ? "said" : "typed"}.`);
+  }
 
   const byPath = new Map(index.notes.map((n) => [n.path.toLowerCase(), n.path]));
   const folders = new Map(index.folders.map((f) => [f.toLowerCase(), f]));
@@ -119,6 +123,28 @@ export function isFaithful(capture: string, items: FilingItem[]): boolean {
   // Short captures legitimately lose labels and date words, so allow a few regardless of length.
   const lost = typed.filter((t) => !written.some((w) => similar(t, w))).length;
   return invented <= Math.max(1, written.length * 0.15) && lost <= Math.max(6, typed.length * 0.2);
+}
+
+const REMINDER_WORDS =
+  /^(?:remind|reminder|me|to|on|at|in|by|the|today|tonight|tomorrow|morning|afternoon|evening|night|noon|next|this|week|weekend|month|(?:mon|tues|wednes|thurs|fri|satur|sun)day|o|clock|am|pm|a|p|m|\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirty|fifteen|half|past|quarter)$/;
+
+/**
+ * The same guard for speech. Fillers may go, and more may go after a correction, but every word
+ * written must be one that was heard.
+ */
+export function isFaithfulToSpeech(heard: string, items: FilingItem[]): boolean {
+  const said = words(heard);
+  const written = words(items.map((i) => i.text).join("\n"));
+  if (said.length === 0) return written.length === 0;
+  const joined = new Set(said.flatMap((w, i) => [w + (said[i + 1] ?? ""), w + (said[i + 1] ?? "") + (said[i + 2] ?? "")]));
+  // "5 p.m." may become "5pm", and "sun beam" may become "Sunbeam".
+  if (written.some((w) => !joined.has(w) && !said.some((s) => similar(s, w)))) return false;
+
+  // "Remind me to" and "tomorrow at five" are not lost when they become a to-do with a date.
+  const moved = items.some((i) => i.action === "todo") ? REMINDER_WORDS : null;
+  const meant = said.filter((w) => !isFiller(w) && !moved?.test(w));
+  const lost = meant.filter((s) => !written.some((w) => similar(s, w) || w.includes(s))).length;
+  return CORRECTION.test(heard) ? lost <= Math.max(8, meant.length * 0.5) : lost <= Math.max(6, meant.length * 0.2);
 }
 
 function words(text: string): string[] {
