@@ -157,6 +157,9 @@ export function useVoice(): { o(): TestObsidian; speech(): FakeSpeech } {
     );
     await microphoneAccess(o, "granted");
     await watchMicrophone(o);
+    // The first time it is opened, the microphone takes a moment longer than it ever does again.
+    await hold(o, 700);
+    await settled(o);
   });
   afterAll(() => o?.stop());
   beforeEach(async () => {
