@@ -18,6 +18,7 @@ export class CaptureModal extends Modal {
       attr: { rows: "5", placeholder: "A thought, link or to-do", "aria-label": "Capture" },
     });
     input.style.width = "100%";
+    input.style.resize = "none";
     const warning = this.contentEl.createEl("p");
     warning.hide();
     let confirmed = false;
