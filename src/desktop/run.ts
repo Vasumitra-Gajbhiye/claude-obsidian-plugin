@@ -2,11 +2,11 @@
 export function run(
   file: string,
   args: string[],
-  options: { input?: string; timeoutMs: number; cwd?: string; env?: Record<string, string | undefined> },
+  options: { input?: string; timeoutMs: number; cwd?: string; env?: Record<string, string | undefined>; signal?: AbortSignal },
 ): Promise<string> {
   const { spawn } = require("child_process") as typeof import("child_process");
   return new Promise((resolve, reject) => {
-    const child = spawn(file, args, { cwd: options.cwd, env: options.env as NodeJS.ProcessEnv });
+    const child = spawn(file, args, { cwd: options.cwd, env: options.env as NodeJS.ProcessEnv, signal: options.signal });
     let out = "";
     let err = "";
     const timer = setTimeout(() => {

@@ -1,10 +1,10 @@
-import { RESULT_SCHEMA, SYSTEM_PROMPT } from "../core/prompt";
+import { RESULT_SCHEMA, systemPrompt } from "../core/prompt";
 import { run } from "./run";
 
 const TIMEOUT_MS = 90_000;
 
 /** Asks the signed-in command-line tool where a capture belongs. Returns its unchecked answer. */
-export async function askModel(message: string, model: string, binary: string): Promise<unknown> {
+export async function askModel(message: string, voice: boolean, model: string, binary: string): Promise<unknown> {
   const os = require("os") as typeof import("os");
   const env: Record<string, string | undefined> = { ...process.env };
   // With a key set, the tool would bill the API account instead of using the subscription.
@@ -16,7 +16,7 @@ export async function askModel(message: string, model: string, binary: string): 
     [
       "-p",
       "--model", model,
-      "--system-prompt", SYSTEM_PROMPT,
+      "--system-prompt", systemPrompt(voice),
       "--output-format", "json",
       "--json-schema", JSON.stringify(RESULT_SCHEMA),
       // No tools, connectors or settings: it can only answer from the message it is given.
