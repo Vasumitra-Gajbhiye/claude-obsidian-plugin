@@ -24,15 +24,29 @@ const KNOWN_KEYS =
 const LABELLED =
   /\b(?:password|passwd|passcode|pwd|api[ _-]?key|secret[ _-]?key|access[ _-]?token|client[ _-]?secret|recovery code|backup code|cvv)s?\b\s*(?:is\b|[:=])\s*\S+/i;
 const LABELLED_DIGITS = /\b(?:pin|otp|upi pin|atm pin)\b\s*(?:is\b|[:=]|-)?\s*\d{3,8}\b/i;
+
+// Speech has no punctuation to go by, so "my password for the wifi is tiger one two three" counts, but
+// "the password for the wifi is too weak" doesn't.
+const SECRET_NAME = "(?:pass ?word|pass ?code|pass ?phrase|api key|secret key|access token|recovery code|backup code|security code|cvv)";
+const ABOUT_IT =
+  "(?:not|no|too|very|so|really|still|also|now|always|never|wrong|weak|strong|old|new|long|short|safe|saved|stored|written|kept|expired|expiring|needed|required|missing|incorrect|about|being|going|gone|due|broken|hard|easy|important|in|on|at|with|under|the|a|an|something|what|how|why|when|where|because|and|or|for|to)\\b";
+const SPOKEN = new RegExp(`\\b${SECRET_NAME}s? (?:for|to|of|on) (?:[\\w'’-]+ ){1,5}?(?:is|equals)[:,]? (?!${ABOUT_IT})\\S`, "i");
+const DIGIT = "(?:(?:double |triple )?(?:zero|oh|one|two|three|four|five|six|seven|eight|nine)|\\d+)";
+const DIGITS = `${DIGIT}(?:[\\s,-]+${DIGIT}){2,}`;
+// "PIN is four eight two one", "the OTP for the bank is 5 5 1 2", "password tiger one two three".
+const SPOKEN_DIGITS = new RegExp(
+  `\\b(?:${SECRET_NAME}|pin|otp|one[- ]time code)s?(?: (?:code|number))?[:,]?(?: [\\w'’-]+){0,6}?[:,]? ${DIGITS}\\b`,
+  "i",
+);
 const URL_WITH_KEY = /[?&](?:api_?key|access_token|token|secret|password|signature)=[^&\s]{8,}/i;
 const URLS = /\bhttps?:\/\/\S+/gi;
 
 /** Best-effort check for passwords, keys, backup codes and card numbers. */
 export function looksSecret(text: string): boolean {
   if (KNOWN_KEYS.test(text) || LABELLED.test(text) || LABELLED_DIGITS.test(text)) return true;
-  if (URL_WITH_KEY.test(text)) return true;
+  if (SPOKEN.test(text) || SPOKEN_DIGITS.test(text) || URL_WITH_KEY.test(text)) return true;
 
-  const plain = text.replace(URLS, " ");
+  const plain = spokenDigits(text.replace(URLS, " "));
   if ((plain.match(/\b(?:\d[ -]?){13,19}\b/g) ?? []).some(isCardNumber)) return true;
   if (plain.split(/\s+/).some(isRandomToken)) return true;
 
@@ -41,6 +55,15 @@ export function looksSecret(text: string): boolean {
     .split("\n")
     .filter((l) => /^\s*(?:\d+[.)]\s+)?(?=[\w -]*\d)[a-z0-9]{4,8}(?:[ -]?[a-z0-9]{4,8})\s*$/i.test(l));
   return codes.length >= 3;
+}
+
+const DIGIT_WORDS = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"];
+
+/** Writes a long run of spoken digits as numbers, so a card number read aloud is checked like a typed one. */
+function spokenDigits(text: string): string {
+  return text.replace(/\b(?:(?:zero|oh|one|two|three|four|five|six|seven|eight|nine)\b[\s,-]*){13,}/gi, (run) =>
+    run.toLowerCase().match(/[a-z]+/g)!.map((w) => (w === "oh" ? 0 : DIGIT_WORDS.indexOf(w))).join("") + " ",
+  );
 }
 
 function isRandomToken(word: string): boolean {
