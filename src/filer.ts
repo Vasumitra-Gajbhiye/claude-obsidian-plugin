@@ -1,0 +1,313 @@
+import { App, normalizePath, TFile } from "obsidian";
+import { captureName, readCapture, writeCapture, type Capture } from "./core/capture-file";
+import { checkItems, cleanPath } from "./core/check";
+import { isInside, looksSecret } from "./core/privacy";
+import { buildMessage, localDate, localIso } from "./core/prompt";
+import type { FilingItem, VaultIndex } from "./core/types";
+import { appendix, newNote, removeAdded, todoLine } from "./core/write";
+import type { LogEntry, PluginData, Settings } from "./settings";
+
+export interface Question extends Capture {
+  file: TFile;
+}
+
+export interface FilerEvents {
+  /** One capture was dealt with: what was filed, and what still needs an answer. */
+  done(entries: LogEntry[], questions: Question[]): void;
+  problem(message: string): void;
+}
+
+/** The parts that only exist on a computer, passed in so this file also loads on a phone. */
+export interface DesktopTools {
+  askModel(message: string, model: string, binary: string): Promise<unknown>;
+  addReminder(name: string, due: string): Promise<string>;
+  removeReminder(id: string): Promise<void>;
+}
+
+const RETRY_MINUTES = [1, 5, 15, 60];
+const LOG_LIMIT = 300;
+
+export class Filer {
+  private running: Promise<void> | null = null;
+  private again = false;
+  private failures = new Map<string, { count: number; retryAt: number }>();
+
+  constructor(
+    private app: App,
+    private data: PluginData,
+    private save: () => Promise<void>,
+    private events: FilerEvents,
+    private tools: DesktopTools | null,
+  ) {}
+
+  private get settings(): Settings {
+    return this.data.settings;
+  }
+
+  /** Saves what was typed straight away. Filing happens afterwards, so nothing is lost if it fails. */
+  async capture(text: string, device: string, notSecret = false): Promise<TFile> {
+    const now = new Date();
+    await this.ensureFolder(this.settings.capturesFolder);
+    const path = normalizePath(`${this.settings.capturesFolder}/${captureName(now)}`);
+    const capture = { text: text.trim(), captured: localIso(now), device, notSecret: notSecret ? "yes" : undefined };
+    return this.app.vault.create(path, writeCapture(capture));
+  }
+
+  /** Files everything that is waiting. Safe to call at any time; runs never overlap. */
+  fileWaiting(): Promise<void> {
+    if (!this.tools) return Promise.resolve();
+    if (this.running) {
+      this.again = true;
+      return this.running;
+    }
+    this.running = (async () => {
+      do {
+        this.again = false;
+        for (const file of this.captureFiles()) await this.fileOne(file);
+      } while (this.again);
+    })().finally(() => (this.running = null));
+    return this.running;
+  }
+
+  async questions(): Promise<Question[]> {
+    const all = await Promise.all(
+      this.captureFiles().map(async (file) => ({ file, ...readCapture(await this.app.vault.cachedRead(file)) })),
+    );
+    return all.filter((c) => c.status !== undefined);
+  }
+
+  /** Files an unanswered capture where the person said, then clears it. */
+  async answer(q: Question, path: string): Promise<LogEntry> {
+    const entry = await this.put({ action: "append", path, text: q.text, due: "", related: [] }, q.file.path);
+    await this.record([entry]);
+    await this.clear(q.file);
+    return entry;
+  }
+
+  async discard(q: Question): Promise<void> {
+    await this.clear(q.file);
+  }
+
+  /** Puts text straight into a note the person picked, without the model seeing it. */
+  async fileDirectly(text: string, path: string): Promise<LogEntry> {
+    const entry = await this.put({ action: "append", path, text: text.trim(), due: "", related: [] }, "");
+    await this.record([entry]);
+    return entry;
+  }
+
+  /** Takes a change back out. Returns a message when it can't be done safely. */
+  async undo(entry: LogEntry): Promise<string | null> {
+    if (entry.undone) return "That was already undone.";
+    const file = this.app.vault.getFileByPath(entry.path);
+    if (!file) return "That note has been moved or deleted.";
+
+    if (entry.kind === "create" && (await this.app.vault.read(file)) === entry.added) {
+      await this.app.fileManager.trashFile(file);
+    } else {
+      let found = true;
+      await this.app.vault.process(file, (note) => {
+        const without = removeAdded(note, entry.added);
+        found = without !== null;
+        return without ?? note;
+      });
+      if (!found) return "That text has been edited since, so it was left alone.";
+    }
+    entry.undone = true;
+    await this.save();
+    if (entry.reminderId && this.tools) {
+      try {
+        await this.tools.removeReminder(entry.reminderId);
+      } catch {
+        return "Removed from the note, but the reminder is still in Reminders.";
+      }
+    }
+    return null;
+  }
+
+  /** Moves an earlier change to another note. The new copy is written first, so text can't vanish. */
+  async move(entry: LogEntry, path: string): Promise<LogEntry> {
+    const moved = await this.put(
+      { action: "append", path, text: entry.text, due: "", related: [] },
+      entry.captureFile,
+    );
+    const problem = await this.undo(entry);
+    if (problem) this.events.problem(problem);
+    entry.movedTo = moved.path;
+    await this.record([moved]);
+    return moved;
+  }
+
+  async index(): Promise<VaultIndex> {
+    const hidden = [
+      ...this.settings.blockedFolders,
+      ...this.settings.ignoredFolders,
+      this.settings.capturesFolder,
+    ];
+    const files = this.app.vault
+      .getMarkdownFiles()
+      .filter((f) => !isInside(f.path, hidden))
+      .sort((a, b) => b.stat.mtime - a.stat.mtime);
+    const notes = await Promise.all(
+      files.map(async (f) => ({ path: f.path, excerpt: excerpt(await this.readQuietly(f)) })),
+    );
+    const folders = this.app.vault
+      .getAllFolders()
+      .map((f) => f.path)
+      .filter((p) => !isInside(p, hidden))
+      .sort();
+    return { notes, folders };
+  }
+
+  private async fileOne(file: TFile): Promise<void> {
+    const failed = this.failures.get(file.path);
+    if (failed && Date.now() < failed.retryAt) return;
+    try {
+      const capture = readCapture(await this.app.vault.read(file));
+      // An empty file is usually one that iCloud hasn't finished downloading.
+      if (capture.status || capture.text === "") return;
+      // Already filed, but the app closed before the capture was cleared.
+      if (this.data.log.some((e) => e.captureFile === file.path)) return await this.clear(file);
+
+      if (looksSecret(capture.text) && !capture.notSecret) {
+        const held = await this.hold(file, capture, {
+          status: "private",
+          reason: "This looks like a password or key, so it wasn't sent anywhere.",
+        });
+        return this.events.done([], [held]);
+      }
+
+      const index = await this.index();
+      const message = buildMessage(capture.text, index, this.settings.hints, capturedAt(capture));
+      const raw = await this.tools!.askModel(message, this.settings.model, this.settings.binary);
+      const items = checkItems(raw, capture.text, index, this.settings.blockedFolders);
+
+      const entries: LogEntry[] = [];
+      const unsure = items.filter((i) => i.action === "ask");
+      for (const item of items) {
+        if (item.action === "ask") continue;
+        try {
+          const entry = await this.put(item, file.path);
+          await this.record([entry]);
+          entries.push(entry);
+        } catch (e) {
+          // Retrying the whole capture would file the other parts twice, so ask about this one.
+          console.error("Quick Capture Filing:", e);
+          unsure.push({ ...item, action: "ask", reason: `Couldn't write to "${item.path}".` });
+        }
+      }
+      // Questions get their own files before the original is cleared.
+      const questions: Question[] = [];
+      for (const item of unsure) {
+        const own = await this.capture(item.text, capture.device ?? "");
+        questions.push(
+          await this.hold(own, capture, {
+            text: item.text,
+            status: "question",
+            suggested: item.path,
+            reason: item.reason,
+          }),
+        );
+      }
+      await this.clear(file);
+      this.failures.delete(file.path);
+      this.events.done(entries, questions);
+    } catch (e) {
+      const count = (failed?.count ?? 0) + 1;
+      const minutes = RETRY_MINUTES[Math.min(count, RETRY_MINUTES.length) - 1]!;
+      this.failures.set(file.path, { count, retryAt: Date.now() + minutes * 60_000 });
+      console.error("Quick Capture Filing:", e);
+      if (count === 1) this.events.problem(`Saved, but not filed yet. ${e instanceof Error ? e.message : e}`);
+    }
+  }
+
+  private async hold(file: TFile, capture: Capture, change: Partial<Capture>): Promise<Question> {
+    const held = { ...capture, ...change };
+    await this.app.vault.modify(file, writeCapture(held));
+    return { ...held, file };
+  }
+
+  private async put(item: FilingItem, captureFile: string): Promise<LogEntry> {
+    const today = this.settings.addDates ? localDate(new Date()) : "";
+    const entry = { id: crypto.randomUUID(), at: localIso(new Date()), captureFile, text: item.text };
+
+    if (item.action === "todo") {
+      const path = cleanPath(this.settings.todoNote) ?? "To Do.md";
+      const added = await this.add(path, todoLine(item.text, item.due), "");
+      const reminderId = item.due && this.settings.useReminders ? await this.remind(item) : undefined;
+      return { ...entry, path, kind: "todo", added, reminderId };
+    }
+    if (!this.app.vault.getFileByPath(item.path)) {
+      const content = newNote(item, today);
+      await this.ensureFolder(item.path.split("/").slice(0, -1).join("/"));
+      await this.app.vault.create(item.path, content);
+      return { ...entry, path: item.path, kind: "create", added: content };
+    }
+    return { ...entry, path: item.path, kind: "append", added: await this.add(item.path, item.text, today) };
+  }
+
+  private async add(path: string, text: string, date: string): Promise<string> {
+    const file = this.app.vault.getFileByPath(path);
+    let added = "";
+    if (file) {
+      await this.app.vault.process(file, (note) => note + (added = appendix(note, text, date)));
+    } else {
+      await this.ensureFolder(path.split("/").slice(0, -1).join("/"));
+      await this.app.vault.create(path, (added = appendix("", text, date)));
+    }
+    return added;
+  }
+
+  private async remind(item: FilingItem): Promise<string | undefined> {
+    try {
+      return await this.tools?.addReminder(item.text.replace(/\s+/g, " "), item.due);
+    } catch (e) {
+      console.error("Quick Capture Filing:", e);
+      this.events.problem(`Added to ${this.settings.todoNote}, but Reminders couldn't be reached.`);
+      return undefined;
+    }
+  }
+
+  private async record(entries: LogEntry[]): Promise<void> {
+    // Undo still works on the entry itself, but secrets are never copied into the saved log.
+    const safe = entries.filter((e) => !looksSecret(e.text) && !isInside(e.path, this.settings.blockedFolders));
+    this.data.log.push(...safe);
+    this.data.log.splice(0, Math.max(0, this.data.log.length - LOG_LIMIT));
+    await this.save();
+  }
+
+  private async clear(file: TFile): Promise<void> {
+    await this.app.fileManager.trashFile(file);
+  }
+
+  private captureFiles(): TFile[] {
+    return this.app.vault
+      .getFiles()
+      .filter((f) => /^(md|txt)$/.test(f.extension) && isInside(f.path, [this.settings.capturesFolder]))
+      .sort((a, b) => a.path.localeCompare(b.path));
+  }
+
+  private async ensureFolder(path: string): Promise<void> {
+    if (path && !this.app.vault.getFolderByPath(normalizePath(path))) {
+      await this.app.vault.createFolder(normalizePath(path));
+    }
+  }
+
+  private async readQuietly(file: TFile): Promise<string> {
+    try {
+      return await this.app.vault.cachedRead(file);
+    } catch {
+      return "";
+    }
+  }
+}
+
+/** "Tomorrow" means the day after it was typed, not the day after it was filed. */
+function capturedAt(capture: Capture): Date {
+  const date = new Date(capture.captured ?? "");
+  return isNaN(date.getTime()) ? new Date() : date;
+}
+
+function excerpt(note: string): string {
+  const start = note.replace(/^---\n[\s\S]*?\n---\n/, "").slice(0, 600);
+  return looksSecret(start) ? "" : start.replace(/\s+/g, " ").trim().slice(0, 140);
+}

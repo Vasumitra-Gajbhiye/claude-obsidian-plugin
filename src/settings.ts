@@ -1,0 +1,46 @@
+export interface Settings {
+  hotkey: string;
+  model: string;
+  /** Full path to the command-line tool, or "" to look in the usual places. */
+  binary: string;
+  blockedFolders: string[];
+  ignoredFolders: string[];
+  hints: string;
+  todoNote: string;
+  capturesFolder: string;
+  addDates: boolean;
+  useReminders: boolean;
+}
+
+export const DEFAULT_SETTINGS: Settings = {
+  hotkey: "Alt+Space",
+  model: "haiku",
+  binary: "",
+  blockedFolders: ["Bookmarks", "Passwords", "Secrets"],
+  ignoredFolders: ["Archive"],
+  hints: "",
+  todoNote: "To Do.md",
+  capturesFolder: "Captures",
+  addDates: true,
+  useReminders: true,
+};
+
+/** One change made to the vault, kept so it can be undone or moved. */
+export interface LogEntry {
+  id: string;
+  at: string;
+  captureFile: string;
+  text: string;
+  path: string;
+  kind: "append" | "create" | "todo";
+  added: string;
+  reminderId?: string;
+  undone?: boolean;
+  /** Where the person moved it to, so later versions can learn from corrections. */
+  movedTo?: string;
+}
+
+export interface PluginData {
+  settings: Settings;
+  log: LogEntry[];
+}
