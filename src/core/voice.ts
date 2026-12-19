@@ -53,18 +53,29 @@ export const CORRECTION =
 
 const MAX_HINTS = 150;
 
+/** Everyday words that are newer than the Mac's word list. */
+const MODERN = new Set(
+  ("app blog browser chatbot checklist codebase dashboard database dataset desktop download email emoji feedback firmware " +
+    "freelance hackathon hashtag homepage inbox internet internship iphone laptop login lifestyle macbook meme metadata " +
+    "microservice mindset offline online password playlist plugin podcast roadmap screenshot selfie shortcut signup " +
+    "smartphone software spreadsheet startup storyboard timeline timetable todo tutorial upload username video voicemail " +
+    "website webpage whiteboard wifi wishlist workflow workout worksheet workspace youtube").split(" "),
+);
+
+/** Shorter names sound too much like parts of other words. */
+const MIN_HINT = 5;
+
 /**
  * Words from note titles that a speech model is unlikely to know, such as names. Ordinary words are
  * left out on purpose: listening hard for "Emily" turns "email" into it.
  */
 export function hintWords(titles: string[], dictionary: Set<string>): string[] {
-  const known = (w: string) =>
-    dictionary.has(w) || (w.endsWith("s") && dictionary.has(w.slice(0, -1))) || ENDINGS.some((e) => hasStem(w, e, dictionary));
+  const listed = (w: string) => dictionary.has(w) || MODERN.has(w);
+  const known = (w: string) => listed(w) || (w.endsWith("s") && listed(w.slice(0, -1))) || ENDINGS.some((e) => hasStem(w, e, dictionary));
   const found = new Map<string, string>();
-  for (const word of titles.flatMap((t) => t.match(/\p{L}[\p{L}'’]{3,}/gu) ?? [])) {
+  for (const word of titles.flatMap((t) => t.match(/\p{L}[\p{L}'’]+/gu) ?? [])) {
     const lower = word.toLowerCase();
-    // Short words in capitals, such as USSR, sound too much like other things.
-    if (word === word.toUpperCase() && word.length < 6) continue;
+    if (word.length < MIN_HINT) continue;
     if (!known(lower) && !found.has(lower)) found.set(lower, word);
   }
   return [...found.values()].slice(0, MAX_HINTS);

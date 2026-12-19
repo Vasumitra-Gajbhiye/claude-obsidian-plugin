@@ -125,6 +125,9 @@ export function isFaithful(capture: string, items: FilingItem[]): boolean {
   return invented <= Math.max(1, written.length * 0.15) && lost <= Math.max(6, typed.length * 0.2);
 }
 
+const REMINDER_WORDS =
+  /^(?:remind|reminder|me|to|on|at|in|by|the|today|tonight|tomorrow|morning|afternoon|evening|night|noon|next|this|week|weekend|month|(?:mon|tues|wednes|thurs|fri|satur|sun)day|o|clock|am|pm|a|p|m|\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirty|fifteen|half|past|quarter)$/;
+
 /**
  * The same guard for speech. Fillers may go, and more may go after a correction, but every word
  * written must be one that was heard.
@@ -137,7 +140,9 @@ export function isFaithfulToSpeech(heard: string, items: FilingItem[]): boolean 
   // "5 p.m." may become "5pm", and "sun beam" may become "Sunbeam".
   if (written.some((w) => !joined.has(w) && !said.some((s) => similar(s, w)))) return false;
 
-  const meant = said.filter((w) => !isFiller(w));
+  // "Remind me to" and "tomorrow at five" are not lost when they become a to-do with a date.
+  const moved = items.some((i) => i.action === "todo") ? REMINDER_WORDS : null;
+  const meant = said.filter((w) => !isFiller(w) && !moved?.test(w));
   const lost = meant.filter((s) => !written.some((w) => similar(s, w) || w.includes(s))).length;
   return CORRECTION.test(heard) ? lost <= Math.max(8, meant.length * 0.5) : lost <= Math.max(6, meant.length * 0.2);
 }

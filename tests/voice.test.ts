@@ -17,6 +17,13 @@ describe("isFaithfulToSpeech", () => {
     ["a misheard name", "read more about Quillfethers by Tessa Vornholt", "read more about Quillfeathers by Tessa Vornholt"],
   ])("allows %s", (_, heard, text) => expect(faithful(heard, text)).toBe(true));
 
+  it("allows a reminder to lose the words that became its date", () => {
+    const heard = "Remind me to call the dentist tomorrow at 5 p.m.";
+    const item = { action: "todo" as const, path: "", text: "call the dentist", due: "2026-01-02T17:00", related: [] };
+    expect(isFaithfulToSpeech(heard, [item])).toBe(true);
+    expect(isFaithfulToSpeech(heard, [{ ...item, text: "call the doctor" }])).toBe(false);
+  });
+
   it.each([
     ["one added word", "add dark mode to the feeder", "add nice dark mode to the feeder"],
     ["an explanation", "buy a tent", "buy a tent for camping"],
@@ -46,7 +53,7 @@ it("remembers that a capture was spoken", () => {
 describe("hintWords", () => {
   const dictionary = new Set(["email", "emily", "short", "road", "note", "bird", "feed", "plan"]);
   it("keeps names and leaves ordinary words out", () => {
-    expect(hintWords(["BirdPlanner plan", "Zanzibarra notes", "Emily", "USSR", "Bird feeders", "Zanzibarra again"], dictionary)).toEqual([
+    expect(hintWords(["BirdPlanner plan", "Zanzibarra notes", "Emily", "USSR", "Website shortcuts", "Bird feeders", "Zanzibarra again"], dictionary)).toEqual([
       "BirdPlanner", "Zanzibarra", "again",
     ]);
   });

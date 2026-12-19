@@ -49,6 +49,7 @@ const VOICE_RULES = `
 This capture was spoken and turned into text by a speech model. Besides the rules above:
 - Remove filler: "um", "uh", and "you know", "like", "so" or "well" where they add nothing.
 - When the person corrects themselves, keep only the corrected version. "Friday, no, Saturday" becomes "Saturday". "Eggs, no wait, not eggs" removes the eggs. Dates in "due" follow the correction too.
+- "due" is never earlier than NOW. A weekday or time that has passed today means the next one.
 - If a word is clearly a misheard name of a note in NOTES, spell it as the note does.
 - Change nothing else. Never add a word that wasn't said, and never reword, shorten or tidy up a sentence.`;
 
