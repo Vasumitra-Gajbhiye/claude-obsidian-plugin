@@ -32,6 +32,4 @@ Copy `main.js` and `manifest.json` into `.obsidian/plugins/quick-capture-filing/
 
 ## Roadmap
 
-1. **Text and links** (now)
-2. **Smarter filing:** learn from corrections, a phone share button, an optional local model
-3. **More kinds of capture:** voice notes, screenshots, photos, PDFs and other files
+Typing, filing, Reminders and phone capture are done. Voice is next, followed by links from the current tab, asking your notes, and files. See the [plans](docs/README.md).
