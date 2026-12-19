@@ -104,7 +104,17 @@ export function newNote(item: NewText, date: string): string {
 
 export function todoLine(text: string, due: string): string {
   const flat = text.replace(/\s*\n\s*/g, " ").trim();
-  return `- [ ] ${flat}${due ? ` (due ${due.replace("T", " ")})` : ""}`;
+  return `- [ ] ${withDue(flat, due)}`;
+}
+
+/** Keeps the date of a to-do readable, also when it is moved to an ordinary note. */
+export function withDue(text: string, due: string): string {
+  return due ? `${text} (due ${due.replace("T", " ")})` : text;
+}
+
+/** A single checkbox line without its checkbox, as a to-do is kept. */
+export function withoutBox(text: string): string {
+  return text.replace(/^[-+*] (?:\[[ xX]\] )?/, "");
 }
 
 /** Removes text added earlier. Returns null when it is no longer there exactly as written. */

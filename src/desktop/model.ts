@@ -25,11 +25,20 @@ export async function askModel(message: string, voice: boolean, model: string, b
       "--setting-sources", "",
       "--no-session-persistence",
     ],
-    { input: message, timeoutMs: TIMEOUT_MS, cwd: os.tmpdir(), env },
+    { input: message, timeoutMs: TIMEOUT_MS, cwd: os.tmpdir(), env, isComplete: isJson },
   );
   const answer = JSON.parse(out) as { is_error?: boolean; result?: string; structured_output?: unknown };
   if (answer.is_error) throw new Error(answer.result?.slice(0, 300) || "The model returned an error.");
   return answer.structured_output;
+}
+
+function isJson(out: string): boolean {
+  try {
+    JSON.parse(out);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /** Apps opened from the Dock don't get the terminal's PATH, so look in the usual places. */

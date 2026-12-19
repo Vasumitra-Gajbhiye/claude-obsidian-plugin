@@ -4,9 +4,17 @@ import { until, type Page } from "./page";
 
 /** The things a person does, done through the same windows and buttons. */
 
-export async function openBox(o: TestObsidian): Promise<Page> {
-  await o.main.run((id) => (window as any).app.plugins.plugins[id].box.prepare(), PLUGIN);
+/** Both windows are made see-through before anything shows in them. */
+export async function openWindows(o: TestObsidian): Promise<void> {
+  await o.main.run(async (id) => {
+    const { box, toast } = (window as any).app.plugins.plugins[id];
+    await Promise.all([box.prepare(), toast.window.ready()]);
+  }, PLUGIN);
   await o.keepOutOfTheWay();
+}
+
+export async function openBox(o: TestObsidian): Promise<Page> {
+  await openWindows(o);
   await o.main.run((id) => (window as any).app.commands.executeCommandById(`${id}:capture`), PLUGIN);
   const box = await o.box();
   await until("the box to show", () => boxIsOpen(o));
@@ -42,14 +50,25 @@ export async function capture(o: TestObsidian, text: string, ms?: number): Promi
 
 export async function clearToast(o: TestObsidian): Promise<void> {
   await o.main.run((id) => {
-    const { toast } = (window as any).app.plugins.plugins[id];
-    return toast.window.call("show", { rows: [] });
+    const { message, toast } = (window as any).app.plugins.plugins[id];
+    message.captures = [];
+    toast.hide();
+    return toast.window.call("show", []);
   }, PLUGIN);
 }
 
+/** What the corner message says once nothing is still being filed. */
 export async function toastText(o: TestObsidian, ms = 10_000): Promise<string> {
-  const toast = await o.toast();
-  return until("the corner message", () => toast.run(() => document.getElementById("rows")?.innerText.trim()), ms);
+  return until("the corner message", async () => {
+    const text = await toastNow(o);
+    return text.includes(FINDING) ? "" : text;
+  }, ms);
+}
+
+export const FINDING = "Finding a place for it";
+
+export async function toastNow(o: TestObsidian): Promise<string> {
+  return (await o.toast()).run(() => document.getElementById("rows")!.innerText.replace(/\s+/g, " ").trim());
 }
 
 export async function clickToast(o: TestObsidian, label: string): Promise<void> {

@@ -41,7 +41,8 @@ Good to know:
 `test:app` covers all of these:
 
 - Private folders: add a note with an obvious marker word to one, and confirm the word and the note's name are never sent.
-- Undo puts the note back exactly as it was.
+- Undo puts every note back exactly as it was, also after moving between notes and To Do.
+- The message shows the words first, then the result, without closing in between.
 - A model failure keeps the capture, and the retry files it once.
 - Esc, silence and a quick tap leave no recording or capture behind, and the microphone is off whenever the bar is closed.
 - If the speech program crashes, the recording is kept and files once when tried again. None is left running afterwards.

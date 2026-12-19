@@ -33,18 +33,26 @@ afterAll(() => o?.stop());
 it("turns ten seconds of speech into text within two seconds of letting go", async () => {
   expect(await o.main.run((id) => (window as any).app.plugins.plugins[id].voice.speech.load().then(() => true), PLUGIN)).toBe(true);
   await o.main.run((id) => {
-    const { filer, voice } = (window as any).app.plugins.plugins[id];
+    const { filer, voice, toast } = (window as any).app.plugins.plugins[id];
     // Nobody is really holding Option, and the program would notice.
     voice.speech.keysHeld = async () => true;
     const [capture, release] = [filer.capture.bind(filer), voice.release.bind(voice)];
     voice.release = () => ((window as any).released = performance.now(), release());
     filer.capture = (...a: unknown[]) => ((window as any).took = performance.now() - (window as any).released, capture(...a));
+    const show = toast.show.bind(toast);
+    toast.show = async (...a: unknown[]) => {
+      await show(...a);
+      (window as any).shown ??= performance.now() - (window as any).released;
+    };
   }, PLUGIN);
   await hold(o, 10_000);
   const heard = (await toastText(o)).toLowerCase();
   const took = await o.main.run(() => (window as any).took as number);
   console.log(`Text ready ${Math.round(took)} ms after letting go`);
   expect(took).toBeLessThan(2000);
+  const shown = await o.main.run(() => (window as any).shown as number);
+  console.log(`Words on screen ${Math.round(shown)} ms after letting go`);
+  expect(shown).toBeLessThan(1000);
   for (const word of ["sleeping bag", "pillow", "lantern", "matches", "water bottles", "blue tent"]) expect(heard).toContain(word);
   expect(recordings(o)).toEqual([]);
 });

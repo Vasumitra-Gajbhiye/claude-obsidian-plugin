@@ -3,18 +3,26 @@ import { captureName, readCapture, writeCapture, type Capture } from "./core/cap
 import { checkItems, cleanPath, type Rules } from "./core/check";
 import { isInside, looksSecret } from "./core/privacy";
 import { buildMessage, localDate, localIso } from "./core/prompt";
-import type { NewText, VaultIndex } from "./core/types";
-import { addTo, appendix, newNote, removeAdded, todoLine } from "./core/write";
+import type { NewText, Place, VaultIndex } from "./core/types";
+import { addTo, appendix, newNote, removeAdded, todoLine, withDue, withoutBox } from "./core/write";
 import type { LogEntry, PluginData, Settings } from "./settings";
 
 export interface Question extends Capture {
   file: TFile;
 }
 
+/** What became of one thing in a capture. */
+export interface Outcome {
+  entry?: LogEntry;
+  question?: Question;
+  places: Place[];
+}
+
 export interface FilerEvents {
-  /** One capture was dealt with: what was filed, and what still needs an answer. */
-  done(entries: LogEntry[], questions: Question[], capture: Capture): void;
-  problem(message: string): void;
+  /** One capture was dealt with: what was filed, what still needs an answer, and where else each could go. */
+  done(items: Outcome[], capture: Capture, file: string): void;
+  /** `file` is the capture it is about, if any. */
+  problem(message: string, file?: string): void;
 }
 
 /** The parts that only exist on a computer, passed in so this file also loads on a phone. */
@@ -35,6 +43,7 @@ const flags = (o: CaptureOptions) => ({ notSecret: o.notSecret ? "yes" : undefin
 
 const RETRY_MINUTES = [1, 5, 15, 60];
 const LOG_LIMIT = 300;
+const EDITED = "That text has been edited since, so it was left alone.";
 
 export class Filer {
   private running: Promise<void> | null = null;
@@ -86,9 +95,10 @@ export class Filer {
     return all.filter((c) => c.status !== undefined);
   }
 
-  /** Files an unanswered capture where the person said, then clears it. */
-  async answer(q: Question, path: string): Promise<LogEntry> {
-    const entry = await this.put({ action: "append", path, text: q.text, due: "", related: [] }, q.file.path);
+  /** Files an unanswered capture where the person said, then clears it. Returns a message if it can't. */
+  async answer(q: Question, path: string): Promise<LogEntry | string> {
+    if (!this.app.vault.getFileByPath(q.file.path)) return "That was already dealt with.";
+    const entry = await this.put(this.textFor(path, q.text), q.file.path);
     await this.record([entry]);
     await this.clear(q.file);
     return entry;
@@ -100,18 +110,26 @@ export class Filer {
 
   /** Puts text straight into a note the person picked, without the model seeing it. */
   async fileDirectly(text: string, path: string): Promise<LogEntry> {
-    const entry = await this.put({ action: "append", path, text: text.trim(), due: "", related: [] }, "");
+    const entry = await this.put(this.textFor(path, text.trim()), "");
     await this.record([entry]);
     return entry;
   }
 
-  /** Takes a change back out. Returns a message when it can't be done safely. */
-  async undo(entry: LogEntry): Promise<string | null> {
+  /** Why a change can't be taken back out, or null when it can. */
+  private async stuck(entry: LogEntry): Promise<string | null> {
     if (entry.undone) return "That was already undone.";
     const file = this.app.vault.getFileByPath(entry.path);
     if (!file) return "That note has been moved or deleted.";
+    return removeAdded(await this.app.vault.read(file), entry.added) === null ? EDITED : null;
+  }
 
-    if (entry.kind === "create" && (await this.app.vault.read(file)) === entry.added) {
+  /** Takes a change back out. Returns a message when it can't be done safely. */
+  async undo(entry: LogEntry): Promise<string | null> {
+    const problem = await this.stuck(entry);
+    if (problem) return problem;
+    const file = this.app.vault.getFileByPath(entry.path)!;
+
+    if ((entry.kind === "create" || entry.madeNote) && (await this.app.vault.read(file)) === entry.added) {
       await this.app.fileManager.trashFile(file);
     } else {
       let found = true;
@@ -120,7 +138,7 @@ export class Filer {
         found = without !== null;
         return without ?? note;
       });
-      if (!found) return "That text has been edited since, so it was left alone.";
+      if (!found) return EDITED;
     }
     entry.undone = true;
     await this.save();
@@ -134,13 +152,21 @@ export class Filer {
     return null;
   }
 
-  /** Moves an earlier change to another note. The new copy is written first, so text can't vanish. */
-  async move(entry: LogEntry, path: string): Promise<LogEntry> {
-    const moved = await this.put(
-      { action: "append", path, text: entry.text, due: "", related: [] },
-      entry.captureFile,
-    );
+  /**
+   * Moves an earlier change to another note. The new copy is written first, so text can't vanish.
+   * Returns a message, with nothing changed, when the old copy can't be taken out.
+   */
+  async move(entry: LogEntry, path: string): Promise<LogEntry | string> {
+    const stuck = await this.stuck(entry);
+    if (stuck) return stuck;
+    if (path === entry.path) return entry;
+    const moved = await this.put(this.textFor(path, entry.text, entry.due), entry.captureFile);
     const problem = await this.undo(entry);
+    if (!entry.undone) {
+      // It was edited in the moment between checking and moving.
+      await this.undo(moved);
+      return problem ?? EDITED;
+    }
     if (problem) this.events.problem(problem);
     entry.movedTo = moved.path;
     await this.record([moved]);
@@ -156,6 +182,31 @@ export class Filer {
     for (const q of questions) {
       if (this.app.vault.getFileByPath(q.file.path)) await this.clear(q.file);
     }
+  }
+
+  private get todoPath(): string {
+    return cleanPath(this.settings.todoNote) ?? "To Do.md";
+  }
+
+  /** Text for a note the person picked. In the to-do note it becomes a to-do, unless it is a list. */
+  private textFor(path: string, text: string, due = ""): NewText {
+    const todo = path === this.todoPath && !text.trim().includes("\n");
+    return { action: todo ? "todo" : "append", path, text: todo ? withoutBox(text) : text, due, related: [] };
+  }
+
+  /** Whether a suggested place can still be used. Things may have changed since it was offered. */
+  isOpen(place: Place): boolean {
+    if (isInside(place.path, this.hiddenFolders())) return false;
+    if (place.kind === "note") return !!this.app.vault.getFileByPath(place.path);
+    const folder = place.path.split("/").slice(0, -1).join("/");
+    return place.kind !== "new" || !folder || !!this.app.vault.getFolderByPath(folder);
+  }
+
+  /** Where an entry is, as a place it could go back to. Null if that is somewhere private. */
+  placeOf(entry: LogEntry): Place | null {
+    if (isInside(entry.path, this.hiddenFolders())) return null;
+    if (entry.path === this.todoPath) return { kind: "todo", path: entry.path };
+    return { kind: this.app.vault.getFileByPath(entry.path) ? "note" : "new", path: entry.path };
   }
 
   private hiddenFolders(): string[] {
@@ -204,50 +255,53 @@ export class Filer {
           status: "private",
           reason: "This looks like a password or key, so it wasn't sent anywhere.",
         });
-        return this.events.done([], [held], capture);
+        return this.events.done([{ question: held, places: [] }], capture, file.path);
       }
 
+      // The model tool keeps trying for minutes without a connection, so don't start it.
+      if (!navigator.onLine) throw new Error("No internet.");
       const index = await this.index();
       const message = buildMessage(capture.text, index, this.settings.hints, capturedAt(capture));
       const raw = await this.tools!.askModel(message, !!capture.voice, this.settings.model, this.settings.binary);
       const items = checkItems(raw, capture.text, index, this.rules(), !!capture.voice);
 
-      const entries: LogEntry[] = [];
+      const filed: Outcome[] = [];
       const unsure = items.filter((i) => i.action === "ask");
       for (const item of items) {
         if (item.action === "ask") continue;
         try {
           const entry = await this.put(item, file.path);
           await this.record([entry]);
-          entries.push(entry);
+          filed.push({ entry, places: item.places });
         } catch (e) {
           // Retrying the whole capture would file the other parts twice, so ask about this one.
           console.error("Quick Capture Filing:", e);
-          unsure.push({ ...item, action: "ask", reason: `Couldn't write to "${item.path}".` });
+          unsure.push({ ...item, action: "ask", due: "", text: withDue(item.text, item.due), reason: `Couldn't write to "${item.path}".` });
         }
       }
       // Questions get their own files before the original is cleared.
-      const questions: Question[] = [];
+      const asked: Outcome[] = [];
       for (const item of unsure) {
         const own = await this.capture(item.text, capture.device ?? "", { voice: !!capture.voice });
-        questions.push(
-          await this.hold(own, capture, {
-            text: item.text,
-            status: "question",
-            suggested: item.path,
-            reason: item.reason,
-          }),
-        );
+        const question = await this.hold(own, capture, {
+          text: item.text,
+          status: "question",
+          suggested: item.path,
+          reason: item.reason,
+        });
+        asked.push({ question, places: item.places });
       }
       await this.clear(file);
       this.failures.delete(file.path);
-      this.events.done(entries, questions, capture);
+      this.events.done([...asked, ...filed], capture, file.path);
     } catch (e) {
       const count = (failed?.count ?? 0) + 1;
-      const minutes = RETRY_MINUTES[Math.min(count, RETRY_MINUTES.length) - 1]!;
+      const offline = !navigator.onLine;
+      const minutes = offline ? 1 : RETRY_MINUTES[Math.min(count, RETRY_MINUTES.length) - 1]!;
       this.failures.set(file.path, { count, retryAt: Date.now() + minutes * 60_000 });
       console.error("Quick Capture Filing:", e);
-      if (count === 1) this.events.problem(`Saved, but not filed yet. ${e instanceof Error ? e.message : e}`);
+      const reason = `Saved, but not filed yet. ${e instanceof Error ? e.message : e}`;
+      if (count === 1) this.events.problem(offline ? "Saved. No internet, so it will be filed later." : reason, file.path);
     }
   }
 
@@ -259,37 +313,39 @@ export class Filer {
 
   private async put(item: NewText, captureFile: string): Promise<LogEntry> {
     const today = this.settings.addDates ? localDate(new Date()) : "";
-    const entry = { id: crypto.randomUUID(), at: localIso(new Date()), captureFile, text: item.text };
+    const entry = { id: crypto.randomUUID(), at: localIso(new Date()), captureFile, text: item.text, due: item.due || undefined };
+    const text = withDue(item.text, item.due);
 
     if (item.action === "todo") {
-      const path = cleanPath(this.settings.todoNote) ?? "To Do.md";
+      const path = this.todoPath;
       const added = await this.add(path, todoLine(item.text, item.due), "");
       const reminderId = item.due && this.settings.useReminders ? await this.remind(item) : undefined;
-      return { ...entry, path, kind: "todo", added, reminderId };
+      return { ...entry, path, kind: "todo", ...added, reminderId };
     }
     if (!this.app.vault.getFileByPath(item.path)) {
-      const content = newNote(item, today);
+      const content = newNote({ ...item, text }, today);
       await this.ensureFolder(item.path.split("/").slice(0, -1).join("/"));
       await this.app.vault.create(item.path, content);
       return { ...entry, path: item.path, kind: "create", added: content };
     }
-    return { ...entry, path: item.path, kind: "append", added: await this.add(item.path, item.text, today) };
+    return { ...entry, path: item.path, kind: "append", ...(await this.add(item.path, text, today)) };
   }
 
-  private async add(path: string, text: string, date: string): Promise<string> {
+  private async add(path: string, text: string, date: string): Promise<{ added: string; madeNote?: boolean }> {
     const file = this.app.vault.getFileByPath(path);
-    let added = "";
     if (file) {
+      let added = "";
       await this.app.vault.process(file, (note) => {
         const result = addTo(note, text, date);
         added = result.added;
         return result.note;
       });
-    } else {
-      await this.ensureFolder(path.split("/").slice(0, -1).join("/"));
-      await this.app.vault.create(path, (added = appendix("", text, date)));
+      return { added };
     }
-    return added;
+    const added = appendix("", text, date);
+    await this.ensureFolder(path.split("/").slice(0, -1).join("/"));
+    await this.app.vault.create(path, added);
+    return { added, madeNote: true };
   }
 
   private async remind(item: NewText): Promise<string | undefined> {

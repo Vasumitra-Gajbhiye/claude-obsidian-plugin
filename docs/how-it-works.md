@@ -1,11 +1,22 @@
 # How it works
 
 1. The hotkey opens a floating box over the current app.
-2. Enter saves the text as a small file in `Captures`. Only then does the box clear.
+2. Enter saves the text as a small file in `Captures`. Only then does the box clear, and the corner message shows the words.
 3. The Mac builds a list of notes: path and first 140 characters, leaving out private and ignored folders.
-4. The model is sent that list, the filing hints and the capture, and suggests where each item goes.
-5. The suggestion is checked in code. Anything that breaks a rule becomes a question.
+4. The model is sent that list, the filing hints and the capture, and suggests where each item goes and up to three other places it could go.
+5. The suggestion is checked in code. Anything that breaks a rule becomes a question. Other places that break one are left out.
 6. The text is added, the change is logged for Undo and Move, and the capture file goes to the bin.
+7. The same message shows where each item went, with the other places as buttons.
+
+## The corner message
+
+- The other places come with the first answer, so a click never waits for the model. It works while something else is being filed.
+- Only one click at a time counts for each item, so nothing is filed twice.
+- A move writes the new copy first, then takes out the old one. If the old one has been edited, or its note has gone, nothing changes and the message says so.
+- A place is checked again when it is clicked. One that has been deleted isn't brought back.
+- A new capture is added underneath, up to three. Questions that leave the message stay in "captures need you".
+- Closing it before filing finishes hides the result, unless there is something to ask.
+- With no internet, the model isn't started. The message says the words are saved, and filing is tried again every minute.
 
 ## When the hotkey is held
 
@@ -22,11 +33,13 @@
 |---|---|
 | `src/main.ts` | Connects the hotkey, box, messages and filing |
 | `src/filer.ts` | The queue: capture, file, ask, undo, move, retry |
+| `src/message.ts` | The corner message: what it shows and what its buttons do |
 | `src/core/` | Rules with no Obsidian or Node code, all unit tested |
 | `src/core/privacy.ts` | Private folders and the check for passwords and keys |
 | `src/core/prompt.ts` | What the model is told and the shape of its answer |
 | `src/core/check.ts` | Decides whether a suggestion is safe to act on |
 | `src/core/write.ts` | Where and how text is added to a note |
+| `src/core/message.ts` | The words and choices in the corner message |
 | `src/core/voice.ts` | Fillers, corrections, name hints and the WAV format |
 | `src/desktop/` | Mac only: windows, hotkey, model, Reminders |
 | `src/desktop/voice.ts` | Tap or hold, and what happens to a recording |
@@ -56,4 +69,4 @@
 - As a backup, the speech program is asked every 400 ms whether a modifier key is still down, so the microphone can't be left on.
 - The browser's timers run up to a second late while another app covers Obsidian. Voice uses Node's timers instead.
 - The speech model takes 10 to 20 seconds to load the first time ever, while macOS prepares it, and well under a second after that.
-- The model takes about 3 to 5 seconds per capture.
+- The model takes about 3 to 5 seconds per capture. Its program takes most of a second to close after answering, so its answer is used as soon as it is complete.

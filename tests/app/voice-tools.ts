@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, truncateSync, writeFi
 import { dirname, join } from "node:path";
 import { afterAll, beforeAll, beforeEach } from "vitest";
 import { MODEL_FILES } from "../../src/desktop/speech-files";
-import { boxIsOpen, clearToast, closeBox } from "./actions";
+import { boxIsOpen, clearToast, closeBox, openWindows } from "./actions";
 import { MARKER, PACKING } from "./made-up-vault";
 import { PLUGIN, TestObsidian } from "./obsidian";
 import { until } from "./page";
@@ -88,8 +88,7 @@ export async function hold(o: TestObsidian, ms: number): Promise<void> {
 }
 
 export async function press(o: TestObsidian): Promise<void> {
-  await o.main.run((id) => (window as any).app.plugins.plugins[id].box.prepare(), PLUGIN);
-  await o.keepOutOfTheWay();
+  await openWindows(o);
   await o.main.run((id) => (window as any).app.plugins.plugins[id].onHotkey(), PLUGIN);
 }
 
@@ -158,6 +157,9 @@ export function useVoice(): { o(): TestObsidian; speech(): FakeSpeech } {
     );
     await microphoneAccess(o, "granted");
     await watchMicrophone(o);
+    // The first time it is opened, the microphone takes a moment longer than it ever does again.
+    await hold(o, 700);
+    await settled(o);
   });
   afterAll(() => o?.stop());
   beforeEach(async () => {

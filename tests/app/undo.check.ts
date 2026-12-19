@@ -37,7 +37,7 @@ describe("undo and move", () => {
   it("move takes the text to another note", async () => {
     o().model.willAnswer({ action: "append", path: "Trips/Packing.md", text: "cedar planks" });
     await capture(o(), "cedar planks");
-    await clickToast(o(), "Move");
+    await clickToast(o(), "Other…");
     await pick(o(), "Bird feeder");
     await until("the move", () => o().read("Trips/Packing.md") === PACKING);
     expect(o().read("Projects/Bird feeder.md")).toContain("cedar planks");

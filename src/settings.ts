@@ -42,7 +42,11 @@ export interface LogEntry {
   path: string;
   kind: "append" | "create" | "todo";
   added: string;
+  /** The date of a to-do, kept when it is moved to a note so it can come back. */
+  due?: string;
   reminderId?: string;
+  /** Set when the note itself was made for this, so undoing takes it away again. */
+  madeNote?: boolean;
   undone?: boolean;
   /** Where the person moved it to, so later versions can learn from corrections. */
   movedTo?: string;

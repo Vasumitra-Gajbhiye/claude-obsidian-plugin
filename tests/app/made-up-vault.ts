@@ -22,6 +22,7 @@ export function useObsidian(): () => TestObsidian {
   beforeEach(async () => {
     o.write("Trips/Packing.md", PACKING);
     o.write("Projects/Bird feeder.md", FEEDER);
+    o.model.thinks(false);
     o.model.willFail();
     await until("Obsidian to see the reset notes", () =>
       o.main.run(async (packing) => {

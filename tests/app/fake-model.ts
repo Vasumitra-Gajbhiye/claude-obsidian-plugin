@@ -7,6 +7,7 @@ export interface FakeItem {
   text: string;
   due?: string;
   related?: string[];
+  others?: string[];
 }
 
 /**
@@ -23,13 +24,24 @@ export class FakeModel {
 const fs = require("fs"), folder = ${JSON.stringify(folder)};
 fs.appendFileSync(folder + "/requests", JSON.stringify(fs.readFileSync(0, "utf8")) + "\\n");
 if (!fs.existsSync(folder + "/answer")) { console.error("Made-up failure"); process.exit(1); }
-process.stdout.write(fs.readFileSync(folder + "/answer", "utf8"));`;
+const answer = fs.readFileSync(folder + "/answer", "utf8");
+const wait = setInterval(() => {
+  if (fs.existsSync(folder + "/thinking")) return;
+  clearInterval(wait);
+  process.stdout.write(answer);
+}, 20);`;
     writeFileSync(this.binary, script, { mode: 0o755 });
   }
 
   willAnswer(...items: FakeItem[]): void {
-    const full = items.map((i) => ({ path: "", due: "", related: [], ...i }));
+    const full = items.map((i) => ({ path: "", due: "", related: [], others: [], ...i }));
     writeFileSync(join(this.folder, "answer"), JSON.stringify({ structured_output: { items: full } }));
+  }
+
+  /** Holds every answer back until it is told to stop. */
+  thinks(on: boolean): void {
+    if (on) writeFileSync(join(this.folder, "thinking"), "");
+    else rmSync(join(this.folder, "thinking"), { force: true });
   }
 
   willFail(): void {
