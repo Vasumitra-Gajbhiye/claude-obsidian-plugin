@@ -71,7 +71,8 @@ export class Filer {
 
   async questions(): Promise<Question[]> {
     const all = await Promise.all(
-      this.captureFiles().map(async (file) => ({ file, ...readCapture(await this.app.vault.cachedRead(file)) })),
+      // A capture that was just cleared can still be listed for a moment, and reads as empty.
+      this.captureFiles().map(async (file) => ({ file, ...readCapture(await this.readQuietly(file)) })),
     );
     return all.filter((c) => c.status !== undefined);
   }

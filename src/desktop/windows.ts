@@ -54,6 +54,8 @@ export type PageAction = { type: string; text?: string; id?: string; force?: boo
  */
 class FloatingWindow {
   private win: Win | null = null;
+  /** The same window, known from the moment it exists, so one that is still loading can be closed. */
+  private made: Win | null = null;
   private opening: Promise<Win> | null = null;
 
   constructor(
@@ -86,6 +88,7 @@ class FloatingWindow {
       type: "panel",
       webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true },
     });
+    this.made = win;
     win.setAlwaysOnTop(true, "screen-saver");
     win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true });
     await win.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(this.html)}`);
@@ -117,8 +120,8 @@ class FloatingWindow {
   }
 
   destroy(): void {
-    const win = this.win;
-    this.win = null;
+    const win = this.made;
+    this.win = this.made = null;
     if (win && !win.isDestroyed()) win.destroy();
   }
 }

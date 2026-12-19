@@ -7,7 +7,9 @@
     "dev": "node esbuild.config.mjs --watch",
     "build": "tsc --noEmit && node esbuild.config.mjs",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "test:app": "npm run build && vitest run --config vitest.app.config.ts --exclude \"**/real-model*\"",
+    "test:app:real": "npm run build && vitest run --config vitest.app.config.ts real-model"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
