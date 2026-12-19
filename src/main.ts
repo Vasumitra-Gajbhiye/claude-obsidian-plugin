@@ -14,7 +14,7 @@ const noteName = (path: string) => path.replace(/\.md$/, "").split("/").pop()!;
 
 export default class QuickCapturePlugin extends Plugin {
   data!: PluginData;
-  isDesktop = Platform.isDesktopApp && Platform.isMacOS;
+  isDesktop = Platform.isDesktopApp && Platform.isMacOS && !Platform.isMobile;
   private filer!: Filer;
   private windows: typeof import("./desktop/windows") | null = null;
   private box: import("./desktop/windows").CaptureBox | null = null;
