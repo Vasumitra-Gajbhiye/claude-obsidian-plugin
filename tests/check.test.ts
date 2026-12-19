@@ -10,7 +10,8 @@ const index: VaultIndex = {
   folders: ["Work", "Ideas"],
 };
 const item = (o: object) => ({ action: "append", path: "Work/Roadmap.md", text: "", due: "", related: [], ...o });
-const run = (capture: string, ...items: object[]) => checkItems({ items }, capture, index, ["Private"]);
+const RULES = { hidden: ["Private", "Archive"], todoNote: "To Do.md" };
+const run = (capture: string, ...items: object[]) => checkItems({ items }, capture, index, RULES);
 
 describe("checkItems", () => {
   it("accepts a clear match and restores the note's real capitalisation", () => {
@@ -82,7 +83,7 @@ describe("checkItems", () => {
 
   it.each([null, {}, { items: [] }, { items: [{ action: "delete", text: "x" }] }, { items: "no" }])(
     "asks when the answer is unusable: %j",
-    (bad) => expect(checkItems(bad, "hello there", index, [])).toMatchObject([{ action: "ask", text: "hello there" }]),
+    (bad) => expect(checkItems(bad, "hello there", index, RULES)).toMatchObject([{ action: "ask", text: "hello there" }]),
   );
 
   it("only links related notes that exist", () => {
@@ -91,6 +92,59 @@ describe("checkItems", () => {
       item({ action: "create", path: "Ideas/Camping.md", text: "buy a tent", related: ["ideas/inbox.md", "Nope.md"] }),
     );
     expect(r?.related).toEqual(["Ideas/Inbox.md"]);
+  });
+});
+
+describe("other places", () => {
+  const places = (o: object, capture = "add dark mode") => run(capture, item({ text: capture, ...o }))[0]?.places;
+
+  it("offers real notes, new ones in real folders, and To Do", () => {
+    expect(places({ others: ["ideas/inbox.md", "work/Dark mode.md", "To Do"] })).toEqual([
+      { kind: "note", path: "Ideas/Inbox.md" },
+      { kind: "new", path: "Work/Dark mode.md" },
+      { kind: "todo", path: "To Do.md" },
+    ]);
+  });
+
+  it("offers at most three, without repeats or the one already chosen", () => {
+    const others = ["Work/Roadmap.md", "Ideas/Inbox.md", "IDEAS/inbox", "To Do.md", "todo", "A.md", "B.md"];
+    expect(places({ others })?.map((p) => p.path)).toEqual(["Ideas/Inbox.md", "To Do.md", "A.md"]);
+    expect(places({ action: "todo", others: ["To Do", "Ideas/Inbox.md"] })?.map((p) => p.path)).toEqual(["Ideas/Inbox.md"]);
+  });
+
+  it.each(["Private/Keys.md", "archive/Old.md", "Ideas/../Private/x.md", ".obsidian/app.md", "", "Trips/New folder.md"])(
+    "never offers %j",
+    (path) => {
+      expect(places({ others: [path] })).toEqual([]);
+      expect(places({ action: "ask", others: [path] })?.map((p) => p.path)).toEqual(["Work/Roadmap.md"]);
+    },
+  );
+
+  it("never offers a main suggestion in a hidden folder either", () => {
+    const [r] = run("add dark mode", item({ path: "Archive/Old.md", text: "add dark mode" }));
+    expect(r).toMatchObject({ action: "ask", path: "", places: [] });
+  });
+
+  it("puts the best guess first when asking, even if it needs a new folder", () => {
+    expect(places({ action: "create", path: "Trips/Camping.md", others: ["Ideas/Inbox.md"] })).toEqual([
+      { kind: "folder", path: "Trips/Camping.md" },
+      { kind: "note", path: "Ideas/Inbox.md" },
+    ]);
+  });
+
+  it("doesn't offer To Do for a list", () => {
+    const text = "- [ ] charger\n- [ ] laptop";
+    expect(run("charger, laptop", item({ text, others: ["To Do"] }))[0]?.places).toEqual([]);
+  });
+
+  it("still offers what was suggested when it has to ask about the whole capture", () => {
+    expect(run("add dark mode", item({ text: "something else entirely", others: ["Ideas/Inbox.md"] }))).toMatchObject([
+      { action: "ask", text: "add dark mode", places: [{ path: "Work/Roadmap.md" }, { path: "Ideas/Inbox.md" }] },
+    ]);
+  });
+
+  it.each([undefined, "Ideas/Inbox.md", [3, null]])("copes with a bad list: %j", (others) => {
+    expect(places({ others })).toEqual([]);
   });
 });
 

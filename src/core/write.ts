@@ -1,4 +1,4 @@
-import type { FilingItem } from "./types";
+import type { NewText } from "./types";
 
 const CHECKBOX = /^\s*[-+*] \[[ xX]\] /;
 
@@ -93,7 +93,7 @@ function lastLine(note: string): string {
   return lines[lines.length - 1] ?? "";
 }
 
-export function newNote(item: FilingItem, date: string): string {
+export function newNote(item: NewText, date: string): string {
   const links = item.related.map((p) => `[[${p.replace(/\.md$/, "")}]]`);
   return (
     (date ? `---\ncreated: ${date}\n---\n\n` : "") +

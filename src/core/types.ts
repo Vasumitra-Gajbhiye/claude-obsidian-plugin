@@ -1,5 +1,11 @@
 export type ItemAction = "append" | "create" | "todo" | "ask";
 
+/** Somewhere an item could go. "folder" is a new note that needs a new folder too. */
+export interface Place {
+  kind: "note" | "new" | "folder" | "todo";
+  path: string;
+}
+
 /** One thing to file. A capture can hold several. */
 export interface FilingItem {
   action: ItemAction;
@@ -10,9 +16,14 @@ export interface FilingItem {
   due: string;
   /** Existing notes worth linking from a newly created note. */
   related: string[];
+  /** Other places to offer, best first. For "ask" these are the best guesses. Already checked. */
+  places: Place[];
   /** Why the plugin decided to ask instead of filing. */
   reason?: string;
 }
+
+/** What gets written. Where else it could have gone doesn't matter by then. */
+export type NewText = Omit<FilingItem, "places">;
 
 export interface NoteSummary {
   path: string;

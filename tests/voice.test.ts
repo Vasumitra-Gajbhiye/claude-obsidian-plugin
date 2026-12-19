@@ -37,8 +37,8 @@ it("uses the looser rules only for speech", () => {
   const heard = "um so you know um uh like I uh really um need a um new uh kettle";
   const raw = { items: [{ action: "create", path: "Kettle.md", text: "I need a new kettle", due: "", related: [] }] };
   const index = { notes: [], folders: [] };
-  expect(checkItems(raw, heard, index, [], true)[0]?.action).toBe("create");
-  expect(checkItems(raw, heard, index, [])[0]?.action).toBe("ask");
+  expect(checkItems(raw, heard, index, { hidden: [], todoNote: "To Do.md" }, true)[0]?.action).toBe("create");
+  expect(checkItems(raw, heard, index, { hidden: [], todoNote: "To Do.md" })[0]?.action).toBe("ask");
 });
 
 it("leaves the prompt for typed captures as it was", () => {

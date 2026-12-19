@@ -1,9 +1,9 @@
 import { App, normalizePath, TFile } from "obsidian";
 import { captureName, readCapture, writeCapture, type Capture } from "./core/capture-file";
-import { checkItems, cleanPath } from "./core/check";
+import { checkItems, cleanPath, type Rules } from "./core/check";
 import { isInside, looksSecret } from "./core/privacy";
 import { buildMessage, localDate, localIso } from "./core/prompt";
-import type { FilingItem, VaultIndex } from "./core/types";
+import type { NewText, VaultIndex } from "./core/types";
 import { addTo, appendix, newNote, removeAdded, todoLine } from "./core/write";
 import type { LogEntry, PluginData, Settings } from "./settings";
 
@@ -162,6 +162,10 @@ export class Filer {
     return [...this.settings.blockedFolders, ...this.settings.ignoredFolders, this.settings.capturesFolder];
   }
 
+  private rules(): Rules {
+    return { hidden: this.hiddenFolders(), todoNote: this.settings.todoNote };
+  }
+
   /** The notes captures can go to, most recent first. Never private or ignored ones. */
   notes(): TFile[] {
     const hidden = this.hiddenFolders();
@@ -206,7 +210,7 @@ export class Filer {
       const index = await this.index();
       const message = buildMessage(capture.text, index, this.settings.hints, capturedAt(capture));
       const raw = await this.tools!.askModel(message, !!capture.voice, this.settings.model, this.settings.binary);
-      const items = checkItems(raw, capture.text, index, this.settings.blockedFolders, !!capture.voice);
+      const items = checkItems(raw, capture.text, index, this.rules(), !!capture.voice);
 
       const entries: LogEntry[] = [];
       const unsure = items.filter((i) => i.action === "ask");
@@ -253,7 +257,7 @@ export class Filer {
     return { ...held, file };
   }
 
-  private async put(item: FilingItem, captureFile: string): Promise<LogEntry> {
+  private async put(item: NewText, captureFile: string): Promise<LogEntry> {
     const today = this.settings.addDates ? localDate(new Date()) : "";
     const entry = { id: crypto.randomUUID(), at: localIso(new Date()), captureFile, text: item.text };
 
@@ -288,7 +292,7 @@ export class Filer {
     return added;
   }
 
-  private async remind(item: FilingItem): Promise<string | undefined> {
+  private async remind(item: NewText): Promise<string | undefined> {
     try {
       return await this.tools?.addReminder(item.text.replace(/\s+/g, " "), item.due);
     } catch (e) {
