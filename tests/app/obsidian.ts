@@ -3,6 +3,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, write
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { DEFAULT_SETTINGS, type Settings } from "../../src/settings";
+import { FakeBrowser } from "./fake-browser";
 import { FakeModel } from "./fake-model";
 import { Page, until } from "./page";
 
@@ -16,12 +17,14 @@ export const HOTKEY = `Control+Alt+Shift+F${process.env.VITEST_POOL_ID ?? 1}`;
 /** A second Obsidian with its own profile and a made-up vault, both in a temporary folder. */
 export class TestObsidian {
   readonly model: FakeModel;
+  readonly browser: FakeBrowser;
   main!: Page;
   private pid = 0;
   private port = "";
 
   private constructor(readonly root: string) {
     this.model = new FakeModel(join(root, "model"));
+    this.browser = new FakeBrowser(join(root, "browser"));
   }
 
   /** `flags` are extra options for the browser inside Obsidian, such as a made-up microphone. */
@@ -56,6 +59,9 @@ export class TestObsidian {
           binary: this.model.binary,
           // Otherwise made-up to-dos would appear in the person's real Reminders.
           useReminders: false,
+          // The person's real browser is never read, and no real site is contacted.
+          pageReader: this.browser.program,
+          fetchTitles: false,
           ...settings,
         },
         log: [],

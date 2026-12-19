@@ -42,6 +42,33 @@ describe("tap or hold", () => {
     expect(speech().requests().at(-1)!.bytes).toBeGreaterThan(1.3 * 32_000);
   });
 
+  it("a hold throws away the page that was in front, and a tap keeps it", async () => {
+    o().browser.shows({ title: "Kite building", link: "https://example.com/kites" });
+    const box = await o().box();
+    const chips = () => box.run(() => document.querySelectorAll(".chip").length);
+    const before = o().model.requests().length;
+    await press(o());
+    await until("the chip", async () => (await chips()) === 1);
+    await until("the listening bar", () => isListening(o()));
+    expect(await chips()).toBe(0);
+    await new Promise((r) => setTimeout(r, 700));
+    await letGo(o());
+    await toastText(o());
+    expect(o().model.requests().slice(before).join()).not.toContain("example.com");
+    expect(o().read("Trips/Packing.md")).not.toContain("example.com");
+    // An answer that only comes once it is a hold is dropped too.
+    o().browser.isSlow(true);
+    await press(o());
+    await until("the listening bar", () => isListening(o()));
+    o().browser.isSlow(false);
+    await new Promise((r) => setTimeout(r, 400));
+    expect(await chips()).toBe(0);
+    await letGo(o());
+    await settled(o());
+    await hold(o(), 120);
+    await until("the chip after a tap", async () => (await chips()) === 1);
+  });
+
   it("Undo works on what was said", async () => {
     await hold(o(), 900);
     await toastText(o());
